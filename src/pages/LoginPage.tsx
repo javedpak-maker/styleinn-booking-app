@@ -12,7 +12,7 @@ import {
   MessageCircle
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { isSupabaseConfigured, STYLEINN_WHATSAPP } from '../lib/supabase';
+import { isFirebaseConfigured, STYLEINN_WHATSAPP } from '../lib/firebase';
 import { buildWhatsAppUrl } from '../lib/formatters';
 
 export const LoginPage: React.FC = () => {
@@ -194,9 +194,9 @@ export const LoginPage: React.FC = () => {
                   Sign in passwordlessly with your Gmail link, Google, or Email &amp; Password.
                 </p>
 
-                {!isSupabaseConfigured && (
+                {!isFirebaseConfigured && (
                   <div className="mt-4 rounded-xl border border-[#D97706]/30 bg-[#D97706]/5 px-3.5 py-2.5 text-xs text-[#92400E]">
-                    Supabase keys are not configured in this environment. Use{' '}
+                    Firebase keys are not configured in this environment. Use{' '}
                     <strong>Try Live Demo</strong> to test every feature locally.
                   </div>
                 )}

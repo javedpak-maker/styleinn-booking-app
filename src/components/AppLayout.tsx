@@ -18,7 +18,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { STYLEINN_WHATSAPP } from '../lib/supabase';
+import { STYLEINN_WHATSAPP } from '../lib/firebase';
 import { buildWhatsAppUrl } from '../lib/formatters';
 import { PinLockModal } from './PinLockModal';
 

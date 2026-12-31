@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
+import { deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { offlineDb } from './offlineDb';
-import { supabase, isSupabaseConfigured } from './supabase';
+import { db, isFirebaseConfigured } from './firebase';
 
 export type SyncStatus = 'online_synced' | 'syncing' | 'offline' | 'demo_local';
 
@@ -16,12 +17,12 @@ export function useOfflineSync(isDemoMode: boolean) {
       const count = await offlineDb.sync_queue.count();
       setPendingCount(count);
     } catch {
-      // Ignore IndexedDB unavailability in private contexts
+      // Ignore IndexedDB unavailability
     }
   }, []);
 
   const flushSyncQueue = useCallback(async () => {
-    if (isDemoMode || !isSupabaseConfigured || !supabase || !navigator.onLine) {
+    if (isDemoMode || !isFirebaseConfigured || !db || !navigator.onLine) {
       return;
     }
     try {
@@ -30,16 +31,18 @@ export function useOfflineSync(isDemoMode: boolean) {
 
       setIsSyncing(true);
       for (const item of items) {
+        const docId = typeof item.payload.id === 'string' ? item.payload.id : '';
+        if (!docId) {
+          if (item.id !== undefined) await offlineDb.sync_queue.delete(item.id);
+          continue;
+        }
+        const ref = doc(db, item.table, docId);
         if (item.operation === 'upsert') {
-          const { error } = await supabase.from(item.table).upsert(item.payload);
-          if (!error && item.id !== undefined) {
-            await offlineDb.sync_queue.delete(item.id);
-          }
-        } else if (item.operation === 'delete' && typeof item.payload.id === 'string') {
-          const { error } = await supabase.from(item.table).delete().eq('id', item.payload.id);
-          if (!error && item.id !== undefined) {
-            await offlineDb.sync_queue.delete(item.id);
-          }
+          await setDoc(ref, item.payload, { merge: true });
+          if (item.id !== undefined) await offlineDb.sync_queue.delete(item.id);
+        } else if (item.operation === 'delete') {
+          await deleteDoc(ref);
+          if (item.id !== undefined) await offlineDb.sync_queue.delete(item.id);
         }
       }
     } catch {

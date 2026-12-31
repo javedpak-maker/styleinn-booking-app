@@ -1,4 +1,25 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  isSignInWithEmailLink,
+  onAuthStateChanged,
+  sendPasswordResetEmail as firebaseSendPasswordResetEmail,
+  sendSignInLinkToEmail,
+  signInWithEmailAndPassword,
+  signInWithEmailLink,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  updatePassword as firebaseUpdatePassword
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where
+} from 'firebase/firestore';
 import type {
   Appointment,
   AppointmentStatus,
@@ -11,13 +32,20 @@ import type {
   StaffRoleMode
 } from '../types';
 import { createDemoSeedData } from '../lib/demoData';
-import { supabase, isSupabaseConfigured, SUPER_ADMIN_EMAIL } from '../lib/supabase';
+import {
+  auth,
+  db,
+  googleProvider,
+  isFirebaseConfigured,
+  SUPER_ADMIN_EMAIL
+} from '../lib/firebase';
 import { cacheBusinessData, enqueueSync, offlineDb } from '../lib/offlineDb';
 import { useOfflineSync, type SyncStatus } from '../lib/useOfflineSync';
 import { generateId, getNextTokenNumber } from '../lib/formatters';
 
 const DEMO_STORAGE_KEY = 'styleinn_booking_demo_v1';
 const DEMO_MODE_FLAG = 'styleinn_is_demo_mode';
+const MAGIC_EMAIL_STORAGE_KEY = 'styleinn_magic_link_email';
 
 interface DemoStoreShape {
   business: Business;
@@ -143,13 +171,13 @@ function loadDemoFromStorage(): DemoStoreShape {
       }
     }
   } catch {
-    // Ignore parse error and re-seed
+    // Re-seed if storage corrupted
   }
   const seed = createDemoSeedData();
   try {
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(seed));
   } catch {
-    // Ignore quota errors
+    // Ignore storage quota errors
   }
   return seed;
 }
@@ -158,7 +186,7 @@ function saveDemoToStorage(data: DemoStoreShape) {
   try {
     localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(data));
   } catch {
-    // Ignore quota errors
+    // Ignore storage quota errors
   }
 }
 
@@ -184,7 +212,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const { status: syncStatus, pendingCount: pendingSyncCount, refreshPendingCount } =
     useOfflineSync(isDemoMode);
 
-  // Listen for PWA install prompt
   useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
@@ -201,7 +228,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setInstallPromptEvent(null);
   }, [installPromptEvent]);
 
-  // Persist demo state whenever it changes in demo mode
   const syncDemoPersistence = useCallback(
     (next: Partial<DemoStoreShape>) => {
       if (!isDemoMode) return;
@@ -243,17 +269,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  const loadSupabaseBusinessData = useCallback(async (userId: string) => {
-    if (!supabase) return;
+  const loadFirestoreBusinessData = useCallback(async (userId: string) => {
+    if (!db) return;
     try {
-      const { data: biz, error: bizErr } = await supabase
-        .from('booking_businesses')
-        .select('*')
-        .eq('owner_user_id', userId)
-        .maybeSingle();
+      const bizSnap = await getDocs(
+        query(collection(db, 'businesses'), where('owner_user_id', '==', userId))
+      );
 
-      if (bizErr || !biz) {
-        // Fallback to offline cache if offline
+      if (bizSnap.empty) {
         const cachedBiz = await offlineDb.businesses.where('owner_user_id').equals(userId).first();
         if (cachedBiz) {
           setBusiness(cachedBiz);
@@ -267,22 +290,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      const [specRes, srvRes, cliRes, apptRes] = await Promise.all([
-        supabase.from('booking_staff_specialists').select('*').eq('business_id', biz.id).order('name'),
-        supabase.from('booking_services').select('*').eq('business_id', biz.id).order('name'),
-        supabase.from('booking_clients').select('*').eq('business_id', biz.id).order('created_at', { ascending: false }),
-        supabase
-          .from('booking_appointments')
-          .select('*')
-          .eq('business_id', biz.id)
-          .order('appointment_date', { ascending: false })
+      const bizDoc = bizSnap.docs[0];
+      const nextBiz = { id: bizDoc.id, ...(bizDoc.data() as Omit<Business, 'id'>) } as Business;
+
+      const [specSnap, srvSnap, cliSnap, apptSnap] = await Promise.all([
+        getDocs(query(collection(db, 'staff_specialists'), where('business_id', '==', nextBiz.id))),
+        getDocs(query(collection(db, 'services'), where('business_id', '==', nextBiz.id))),
+        getDocs(query(collection(db, 'clients'), where('business_id', '==', nextBiz.id))),
+        getDocs(query(collection(db, 'appointments'), where('business_id', '==', nextBiz.id)))
       ]);
 
-      const nextBiz = biz as Business;
-      const nextSpecs = (specRes.data || []) as Specialist[];
-      const nextSrvs = (srvRes.data || []) as Service[];
-      const nextClients = (cliRes.data || []) as Client[];
-      const nextAppts = (apptRes.data || []) as Appointment[];
+      const nextSpecs = specSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Specialist, 'id'>) }) as Specialist)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const nextSrvs = srvSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Service, 'id'>) }) as Service)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const nextClients = cliSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Client, 'id'>) }) as Client)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      const nextAppts = apptSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Appointment, 'id'>) }) as Appointment)
+        .sort((a, b) => b.appointment_date.localeCompare(a.appointment_date));
 
       setBusiness(nextBiz);
       setSpecialists(nextSpecs);
@@ -310,83 +339,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const refreshTenants = useCallback(async () => {
-    if (isDemoMode || !supabase) {
+    if (isDemoMode || !db) {
       const data = loadDemoFromStorage();
       setTenants(data.tenants);
       return;
     }
-    const { data } = await supabase
-      .from('booking_businesses')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (data) {
-      setTenants(data as Business[]);
+    try {
+      const snap = await getDocs(collection(db, 'businesses'));
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Business, 'id'>) }) as Business)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      setTenants(list);
+    } catch {
+      // Ignore permission errors if non-admin
     }
   }, [isDemoMode]);
 
-  // Initial bootstrap
+  // Initial bootstrap + Firebase Auth listener + Email Link completion
   useEffect(() => {
-    let active = true;
-    const init = async () => {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('demo') === 'true') {
-        localStorage.setItem(DEMO_MODE_FLAG, 'true');
-        setIsDemoMode(true);
-        hydrateDemo();
-        setLoading(false);
-        return;
-      }
-
-      if (localStorage.getItem(DEMO_MODE_FLAG) === 'true') {
-        setIsDemoMode(true);
-        hydrateDemo();
-        setLoading(false);
-        return;
-      }
-
-      if (!isSupabaseConfigured || !supabase) {
-        // Graceful fallback when Supabase env vars are missing: stay ready on login with 1-click demo
-        hydrateDemo();
-        setLoading(false);
-        return;
-      }
-
-      const {
-        data: { session }
-      } = await supabase.auth.getSession();
-
-      if (!active) return;
-
-      if (session?.user) {
-        setUser({ id: session.user.id, email: session.user.email || '' });
-        await loadSupabaseBusinessData(session.user.id);
-      }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('demo') === 'true') {
+      localStorage.setItem(DEMO_MODE_FLAG, 'true');
+      setIsDemoMode(true);
+      hydrateDemo();
       setLoading(false);
-    };
-
-    void init();
-
-    if (supabase) {
-      const {
-        data: { subscription }
-      } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (session?.user) {
-          setUser({ id: session.user.id, email: session.user.email || '' });
-          void loadSupabaseBusinessData(session.user.id);
-        } else {
-          setUser(null);
-        }
-      });
-      return () => {
-        active = false;
-        subscription.unsubscribe();
-      };
+      return;
     }
 
-    return () => {
-      active = false;
-    };
-  }, [hydrateDemo, loadSupabaseBusinessData]);
+    if (localStorage.getItem(DEMO_MODE_FLAG) === 'true') {
+      setIsDemoMode(true);
+      hydrateDemo();
+      setLoading(false);
+      return;
+    }
+
+    if (!isFirebaseConfigured || !auth) {
+      hydrateDemo();
+      setLoading(false);
+      return;
+    }
+
+    // Complete passwordless Email Link sign-in if returning from Gmail magic link
+    if (isSignInWithEmailLink(auth, window.location.href)) {
+      let storedEmail = localStorage.getItem(MAGIC_EMAIL_STORAGE_KEY) || '';
+      if (!storedEmail) {
+        storedEmail = window.prompt('Please confirm your email address to complete sign-in:') || '';
+      }
+      if (storedEmail) {
+        void signInWithEmailLink(auth, storedEmail, window.location.href)
+          .then(() => {
+            localStorage.removeItem(MAGIC_EMAIL_STORAGE_KEY);
+            window.history.replaceState({}, document.title, window.location.pathname);
+          })
+          .catch(() => {
+            // Handled via auth state
+          });
+      }
+    }
+
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        localStorage.removeItem(DEMO_MODE_FLAG);
+        setIsDemoMode(false);
+        setUser({ id: fbUser.uid, email: fbUser.email || '' });
+        void loadFirestoreBusinessData(fbUser.uid).finally(() => setLoading(false));
+      } else {
+        setUser(null);
+        setLoading(false);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [hydrateDemo, loadFirestoreBusinessData]);
 
   const enterDemoMode = useCallback(() => {
     localStorage.setItem(DEMO_MODE_FLAG, 'true');
@@ -401,86 +425,105 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const signInWithGoogle = useCallback(async (): Promise<{ error?: string }> => {
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isFirebaseConfigured || !auth) {
       return {
         error:
-          'Google Sign-In requires Supabase env keys (VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY) + Google Provider enabled in Supabase Auth. Use "Try Live Demo" to test right now.'
+          'Firebase is not configured yet. Click "Try Live Demo (No Login Needed)" to explore immediately.'
       };
     }
-    localStorage.removeItem(DEMO_MODE_FLAG);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: `${window.location.origin}/`
+    try {
+      localStorage.removeItem(DEMO_MODE_FLAG);
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user) {
+        setIsDemoMode(false);
+        setUser({ id: cred.user.uid, email: cred.user.email || '' });
+        await loadFirestoreBusinessData(cred.user.uid);
       }
-    });
-    if (error) return { error: error.message };
-    return {};
-  }, []);
+      return {};
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+      return { error: msg };
+    }
+  }, [loadFirestoreBusinessData]);
 
   const signInWithMagicLink = useCallback(async (email: string): Promise<{ error?: string }> => {
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isFirebaseConfigured || !auth) {
       return {
         error:
-          'Supabase Auth is not connected yet. Click "Try Live Demo (No Login Needed)" to explore immediately.'
+          'Firebase is not configured yet. Click "Try Live Demo (No Login Needed)" to explore immediately.'
       };
     }
-    localStorage.removeItem(DEMO_MODE_FLAG);
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/`
-      }
-    });
-    if (error) return { error: error.message };
-    return {};
+    try {
+      localStorage.removeItem(DEMO_MODE_FLAG);
+      await sendSignInLinkToEmail(auth, email, {
+        url: `${window.location.origin}/`,
+        handleCodeInApp: true
+      });
+      localStorage.setItem(MAGIC_EMAIL_STORAGE_KEY, email);
+      return {};
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not send login link.';
+      return { error: msg };
+    }
   }, []);
 
   const signInWithPassword = useCallback(
     async (email: string, password: string): Promise<{ error?: string }> => {
-      if (!isSupabaseConfigured || !supabase) {
+      if (!isFirebaseConfigured || !auth) {
         return {
           error:
-            'Supabase is not configured yet. Click "Try Live Demo (No Login Needed)" to explore the full app immediately.'
+            'Firebase is not configured yet. Click "Try Live Demo (No Login Needed)" to explore immediately.'
         };
       }
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) return { error: error.message };
-      if (data.user) {
-        localStorage.removeItem(DEMO_MODE_FLAG);
-        setIsDemoMode(false);
-        setUser({ id: data.user.id, email: data.user.email || '' });
-        await loadSupabaseBusinessData(data.user.id);
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        if (cred.user) {
+          localStorage.removeItem(DEMO_MODE_FLAG);
+          setIsDemoMode(false);
+          setUser({ id: cred.user.uid, email: cred.user.email || '' });
+          await loadFirestoreBusinessData(cred.user.uid);
+        }
+        return {};
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Invalid email or password.';
+        return { error: msg };
       }
-      return {};
     },
-    [loadSupabaseBusinessData]
+    [loadFirestoreBusinessData]
   );
 
   const sendPasswordResetEmail = useCallback(
     async (email: string): Promise<{ error?: string }> => {
-      if (!isSupabaseConfigured || !supabase) {
+      if (!isFirebaseConfigured || !auth) {
         return {
           error:
-            'Supabase Auth is not connected yet. Once your Supabase project is linked, reset emails will be sent automatically. For manual reset, contact Style Inn Support on WhatsApp.'
+            'Firebase Auth is not connected yet. For manual reset, contact Style Inn Support on WhatsApp.'
         };
       }
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`
-      });
-      if (error) return { error: error.message };
-      return {};
+      try {
+        await firebaseSendPasswordResetEmail(auth, email, {
+          url: `${window.location.origin}/login`
+        });
+        return {};
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not send reset email.';
+        return { error: msg };
+      }
     },
     []
   );
 
   const updatePassword = useCallback(async (newPassword: string): Promise<{ error?: string }> => {
-    if (!isSupabaseConfigured || !supabase) {
-      return { error: 'Supabase Auth is not configured in this environment.' };
+    if (!isFirebaseConfigured || !auth || !auth.currentUser) {
+      return { error: 'Please sign in first or use the reset link sent to your email.' };
     }
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) return { error: error.message };
-    return {};
+    try {
+      await firebaseUpdatePassword(auth.currentUser, newPassword);
+      return {};
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not update password.';
+      return { error: msg };
+    }
   }, []);
 
   const signOut = useCallback(async () => {
@@ -489,8 +532,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
     setBusiness(null);
     setRoleModeState('owner');
-    if (supabase) {
-      await supabase.auth.signOut();
+    if (auth) {
+      await firebaseSignOut(auth);
     }
   }, []);
 
@@ -521,7 +564,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetBusinessId = input.businessIdOverride || business?.id;
       if (!targetBusinessId) return { error: 'No active business selected.' };
 
-      // Check double booking locally first
       const conflict = appointments.find(
         (a) =>
           a.business_id === targetBusinessId &&
@@ -535,7 +577,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { error: `Slot ${input.timeSlot} is already booked for this specialist.` };
       }
 
-      // Find or create client by phone
       const cleanPhone = input.clientPhone.trim();
       let client = clients.find(
         (c) =>
@@ -557,11 +598,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setClients(updatedClients);
         await offlineDb.clients.put(client);
 
-        if (!isDemoMode && supabase) {
+        if (!isDemoMode && db) {
           if (navigator.onLine) {
-            await supabase.from('booking_clients').insert(client);
+            try {
+              await setDoc(doc(db, 'clients', client.id), client);
+            } catch {
+              await enqueueSync('clients', 'upsert', client as unknown as Record<string, unknown>);
+              await refreshPendingCount();
+            }
           } else {
-            await enqueueSync('booking_clients', 'upsert', client as unknown as Record<string, unknown>);
+            await enqueueSync('clients', 'upsert', client as unknown as Record<string, unknown>);
             await refreshPendingCount();
           }
         }
@@ -594,16 +640,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppointments(nextAppts);
       await offlineDb.appointments.put(newAppt);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ clients: updatedClients, appointments: nextAppts });
       } else if (navigator.onLine) {
-        const { error } = await supabase.from('booking_appointments').insert(newAppt);
-        if (error) {
-          await enqueueSync('booking_appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
+        try {
+          await setDoc(doc(db, 'appointments', newAppt.id), newAppt);
+        } catch {
+          await enqueueSync('appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
           await refreshPendingCount();
         }
       } else {
-        await enqueueSync('booking_appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
+        await enqueueSync('appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
 
@@ -634,12 +681,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       await offlineDb.appointments.put(updatedItem);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ appointments: nextAppts });
       } else if (navigator.onLine) {
-        await supabase.from('booking_appointments').upsert(updatedItem);
+        await setDoc(doc(db, 'appointments', updatedItem.id), updatedItem, { merge: true });
       } else {
-        await enqueueSync('booking_appointments', 'upsert', updatedItem as unknown as Record<string, unknown>);
+        await enqueueSync('appointments', 'upsert', updatedItem as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -652,12 +699,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppointments(nextAppts);
       await offlineDb.appointments.delete(id);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ appointments: nextAppts });
       } else if (navigator.onLine) {
-        await supabase.from('booking_appointments').delete().eq('id', id);
+        await deleteDoc(doc(db, 'appointments', id));
       } else {
-        await enqueueSync('booking_appointments', 'delete', { id });
+        await enqueueSync('appointments', 'delete', { id });
         await refreshPendingCount();
       }
     },
@@ -685,12 +732,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setClients(nextClients);
       await offlineDb.clients.put(record);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ clients: nextClients });
       } else if (navigator.onLine) {
-        await supabase.from('booking_clients').upsert(record);
+        await setDoc(doc(db, 'clients', record.id), record, { merge: true });
       } else {
-        await enqueueSync('booking_clients', 'upsert', record as unknown as Record<string, unknown>);
+        await enqueueSync('clients', 'upsert', record as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
       return record;
@@ -719,12 +766,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSpecialists(next);
       await offlineDb.specialists.put(record);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ specialists: next });
       } else if (navigator.onLine) {
-        await supabase.from('booking_staff_specialists').upsert(record);
+        await setDoc(doc(db, 'staff_specialists', record.id), record, { merge: true });
       } else {
-        await enqueueSync('booking_staff_specialists', 'upsert', record as unknown as Record<string, unknown>);
+        await enqueueSync('staff_specialists', 'upsert', record as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -737,12 +784,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSpecialists(next);
       await offlineDb.specialists.delete(id);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ specialists: next });
       } else if (navigator.onLine) {
-        await supabase.from('booking_staff_specialists').delete().eq('id', id);
+        await deleteDoc(doc(db, 'staff_specialists', id));
       } else {
-        await enqueueSync('booking_staff_specialists', 'delete', { id });
+        await enqueueSync('staff_specialists', 'delete', { id });
         await refreshPendingCount();
       }
     },
@@ -770,12 +817,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setServices(next);
       await offlineDb.services.put(record);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ services: next });
       } else if (navigator.onLine) {
-        await supabase.from('booking_services').upsert(record);
+        await setDoc(doc(db, 'services', record.id), record, { merge: true });
       } else {
-        await enqueueSync('booking_services', 'upsert', record as unknown as Record<string, unknown>);
+        await enqueueSync('services', 'upsert', record as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -788,12 +835,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setServices(next);
       await offlineDb.services.delete(id);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ services: next });
       } else if (navigator.onLine) {
-        await supabase.from('booking_services').delete().eq('id', id);
+        await deleteDoc(doc(db, 'services', id));
       } else {
-        await enqueueSync('booking_services', 'delete', { id });
+        await enqueueSync('services', 'delete', { id });
         await refreshPendingCount();
       }
     },
@@ -808,12 +855,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setBusiness(nextBiz);
       await offlineDb.businesses.put(nextBiz);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ business: nextBiz });
       } else if (navigator.onLine) {
-        await supabase.from('booking_businesses').update(patch).eq('id', business.id);
+        await updateDoc(doc(db, 'businesses', business.id), patch as Record<string, unknown>);
       } else {
-        await enqueueSync('booking_businesses', 'upsert', nextBiz as unknown as Record<string, unknown>);
+        await enqueueSync('businesses', 'upsert', nextBiz as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -850,7 +897,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         appointments: snapshot.appointments
       });
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({
           business: snapshot.business,
           specialists: snapshot.specialists,
@@ -904,17 +951,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         created_at: new Date().toISOString()
       };
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         const nextTenants = [newTenant, ...tenants];
         setTenants(nextTenants);
         syncDemoPersistence({ tenants: nextTenants });
         return {};
       }
 
-      const { error } = await supabase.from('booking_businesses').insert(newTenant);
-      if (error) return { error: error.message };
-      setTenants((prev) => [newTenant, ...prev]);
-      return {};
+      try {
+        await setDoc(doc(db, 'businesses', newTenant.id), newTenant);
+        setTenants((prev) => [newTenant, ...prev]);
+        return {};
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Failed to create tenant.' };
+      }
     },
     [isDemoMode, syncDemoPersistence, tenants]
   );
@@ -926,12 +976,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       setTenants(nextTenants);
 
-      if (isDemoMode || !supabase) {
+      if (isDemoMode || !db) {
         syncDemoPersistence({ tenants: nextTenants });
         return;
       }
 
-      await supabase.from('booking_businesses').update({ is_active: isActive }).eq('id', tenantId);
+      await updateDoc(doc(db, 'businesses', tenantId), { is_active: isActive });
     },
     [isDemoMode, syncDemoPersistence, tenants]
   );
@@ -939,7 +989,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // ---------- Public Self-Booking Loader ----------
   const loadPublicBusinessBySlug: AppContextValue['loadPublicBusinessBySlug'] = useCallback(
     async (slug) => {
-      if (slug === 'demo' || !isSupabaseConfigured || !supabase) {
+      if (slug === 'demo' || !isFirebaseConfigured || !db) {
         const demo = loadDemoFromStorage();
         if (slug !== 'demo' && demo.business.slug !== slug) {
           const matchedTenant = demo.tenants.find((t) => t.slug === slug);
@@ -989,13 +1039,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      const { data: biz, error: bizErr } = await supabase
-        .from('booking_businesses')
-        .select('*')
-        .eq('slug', slug)
-        .maybeSingle();
+      const bizSnap = await getDocs(
+        query(collection(db, 'businesses'), where('slug', '==', slug))
+      );
 
-      if (bizErr || !biz) {
+      if (bizSnap.empty) {
         return {
           business: null,
           specialists: [],
@@ -1005,29 +1053,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      const [specRes, srvRes, slotRes] = await Promise.all([
-        supabase
-          .from('booking_staff_specialists')
-          .select('*')
-          .eq('business_id', biz.id)
-          .eq('is_active', true),
-        supabase.from('booking_services').select('*').eq('business_id', biz.id).eq('is_active', true),
-        supabase
-          .from('booking_appointments')
-          .select('specialist_id, appointment_date, time_slot, status')
-          .eq('business_id', biz.id)
-          .in('status', ['booked', 'checked_in', 'completed'])
+      const bizDoc = bizSnap.docs[0];
+      const biz = { id: bizDoc.id, ...(bizDoc.data() as Omit<Business, 'id'>) } as Business;
+
+      const [specSnap, srvSnap, slotSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'staff_specialists'),
+            where('business_id', '==', biz.id),
+            where('is_active', '==', true)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'services'),
+            where('business_id', '==', biz.id),
+            where('is_active', '==', true)
+          )
+        ),
+        getDocs(query(collection(db, 'appointments'), where('business_id', '==', biz.id)))
       ]);
 
       return {
-        business: biz as Business,
-        specialists: (specRes.data || []) as Specialist[],
-        services: (srvRes.data || []) as Service[],
-        bookedSlots: (slotRes.data || []).map((r) => ({
-          specialist_id: r.specialist_id as string,
-          appointment_date: r.appointment_date as string,
-          time_slot: r.time_slot as string
-        }))
+        business: biz,
+        specialists: specSnap.docs.map(
+          (d) => ({ id: d.id, ...(d.data() as Omit<Specialist, 'id'>) }) as Specialist
+        ),
+        services: srvSnap.docs.map(
+          (d) => ({ id: d.id, ...(d.data() as Omit<Service, 'id'>) }) as Service
+        ),
+        bookedSlots: slotSnap.docs
+          .map((d) => d.data() as Appointment)
+          .filter((a) => a.status !== 'cancelled' && a.status !== 'no_show')
+          .map((a) => ({
+            specialist_id: a.specialist_id,
+            appointment_date: a.appointment_date,
+            time_slot: a.time_slot
+          }))
       };
     },
     []
