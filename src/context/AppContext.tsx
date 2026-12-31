@@ -151,6 +151,12 @@ interface AppContextValue {
     address: string;
     is_active: boolean;
   }) => Promise<{ error?: string; tenant?: Business }>;
+  assignTenantLogin: (
+    tenantId: string,
+    email: string,
+    password?: string
+  ) => Promise<{ error?: string }>;
+  openTenantDashboard: (tenant: Business) => Promise<void>;
   toggleTenantActive: (tenantId: string, isActive: boolean) => Promise<void>;
   refreshTenants: () => Promise<void>;
 
@@ -1045,6 +1051,80 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isDemoMode, syncDemoPersistence, tenants]
   );
 
+  const assignTenantLogin: AppContextValue['assignTenantLogin'] = useCallback(
+    async (tenantId, email, password) => {
+      const emailClean = email.trim().toLowerCase();
+      if (!emailClean) return { error: 'Please enter a valid client email.' };
+
+      let provisionedUid: string | undefined;
+      if (!isDemoMode && db && password?.trim()) {
+        const authRes = await createTenantAuthAccount(emailClean, password.trim());
+        if (authRes.error) return { error: authRes.error };
+        provisionedUid = authRes.uid;
+      }
+
+      const patch: Partial<Business> = {
+        owner_email: emailClean,
+        ...(provisionedUid ? { owner_user_id: provisionedUid } : {})
+      };
+
+      const nextTenants = tenants.map((t) => (t.id === tenantId ? { ...t, ...patch } : t));
+      setTenants(nextTenants);
+
+      if (isDemoMode || !db) {
+        syncDemoPersistence({ tenants: nextTenants });
+        return {};
+      }
+
+      try {
+        await updateDoc(doc(db, 'businesses', tenantId), patch as Record<string, unknown>);
+        return {};
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Failed to update client login.' };
+      }
+    },
+    [isDemoMode, syncDemoPersistence, tenants]
+  );
+
+  const openTenantDashboard = useCallback(
+    async (tenant: Business) => {
+      setBusiness(tenant);
+      if (isDemoMode || !db) return;
+      try {
+        const [specSnap, srvSnap, cliSnap, apptSnap] = await Promise.all([
+          getDocs(query(collection(db, 'staff_specialists'), where('business_id', '==', tenant.id))),
+          getDocs(query(collection(db, 'services'), where('business_id', '==', tenant.id))),
+          getDocs(query(collection(db, 'clients'), where('business_id', '==', tenant.id))),
+          getDocs(query(collection(db, 'appointments'), where('business_id', '==', tenant.id)))
+        ]);
+
+        const nextSpecs = specSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Specialist, 'id'>) }) as Specialist)
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const nextSrvs = srvSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Service, 'id'>) }) as Service)
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const nextClients = cliSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Client, 'id'>) }) as Client)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at));
+        const nextAppts = apptSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Appointment, 'id'>) }) as Appointment)
+          .sort((a, b) => b.appointment_date.localeCompare(a.appointment_date));
+
+        setSpecialists(nextSpecs);
+        setServices(nextSrvs);
+        setClients(nextClients);
+        setAppointments(nextAppts);
+      } catch {
+        setSpecialists([]);
+        setServices([]);
+        setClients([]);
+        setAppointments([]);
+      }
+    },
+    [isDemoMode]
+  );
+
   // ---------- Public Self-Booking Loader ----------
   const loadPublicBusinessBySlug: AppContextValue['loadPublicBusinessBySlug'] = useCallback(
     async (slug) => {
@@ -1194,6 +1274,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     restoreSnapshot,
     resetDemoData,
     createTenantBusiness,
+    assignTenantLogin,
+    openTenantDashboard,
     toggleTenantActive,
     refreshTenants,
     loadPublicBusinessBySlug

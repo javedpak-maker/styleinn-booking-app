@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Shield,
   Plus,
@@ -8,18 +8,32 @@ import {
   CheckCircle2,
   XCircle,
   Building2,
-  ArrowLeft,
   Mail,
   Lock,
   Copy,
-  Check
+  Check,
+  LayoutDashboard,
+  KeyRound,
+  LogOut,
+  X
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import type { Business } from '../types';
 import { buildWhatsAppUrl } from '../lib/formatters';
 
 export const SuperAdminPage: React.FC = () => {
-  const { isSuperAdmin, isDemoMode, tenants, createTenantBusiness, toggleTenantActive, refreshTenants } =
-    useApp();
+  const {
+    isSuperAdmin,
+    isDemoMode,
+    tenants,
+    createTenantBusiness,
+    assignTenantLogin,
+    openTenantDashboard,
+    toggleTenantActive,
+    refreshTenants,
+    signOut
+  } = useApp();
+  const navigate = useNavigate();
 
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -33,6 +47,15 @@ export const SuperAdminPage: React.FC = () => {
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const [openingId, setOpeningId] = useState<string | null>(null);
+
+  // Modal for assigning Login Email + Password to an existing tenant
+  const [loginModalTenant, setLoginModalTenant] = useState<Business | null>(null);
+  const [modalEmail, setModalEmail] = useState('');
+  const [modalPassword, setModalPassword] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [modalSaving, setModalSaving] = useState(false);
 
   const [createdCredentials, setCreatedCredentials] = useState<{
     businessName: string;
@@ -61,15 +84,22 @@ export const SuperAdminPage: React.FC = () => {
             <code className="font-mono-num text-xs">VITE_SUPER_ADMIN_EMAIL</code> account.
           </p>
           <Link
-            to="/"
+            to="/login"
             className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#141619] px-5 text-sm font-semibold text-white"
           >
-            Return to Dashboard
+            Go to Sign In
           </Link>
         </div>
       </div>
     );
   }
+
+  const handleOpenDashboard = async (tenant: Business) => {
+    setOpeningId(tenant.id);
+    await openTenantDashboard(tenant);
+    setOpeningId(null);
+    navigate('/');
+  };
 
   const handleAddTenant = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +107,9 @@ export const SuperAdminPage: React.FC = () => {
     setCreatedCredentials(null);
 
     if (initialPassword.trim() && initialPassword.trim().length < 6) {
-      setError('Initial password must be at least 6 characters (or leave blank for Google/Magic Link login only).');
+      setError(
+        'Initial password must be at least 6 characters (or leave blank for Google/Magic Link login only).'
+      );
       return;
     }
 
@@ -119,6 +151,39 @@ export const SuperAdminPage: React.FC = () => {
     setAddress('');
   };
 
+  const handleAssignLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginModalTenant) return;
+    setModalError('');
+    if (modalPassword.trim() && modalPassword.trim().length < 6) {
+      setModalError('Password must be at least 6 characters.');
+      return;
+    }
+    setModalSaving(true);
+    const res = await assignTenantLogin(
+      loginModalTenant.id,
+      modalEmail.trim(),
+      modalPassword.trim()
+    );
+    setModalSaving(false);
+    if (res.error) {
+      setModalError(res.error);
+      return;
+    }
+
+    setCreatedCredentials({
+      businessName: loginModalTenant.name,
+      ownerName: loginModalTenant.owner_name || loginModalTenant.name,
+      email: modalEmail.trim().toLowerCase(),
+      password: modalPassword.trim(),
+      phone: loginModalTenant.phone,
+      slug: loginModalTenant.slug
+    });
+    setLoginModalTenant(null);
+    setModalEmail('');
+    setModalPassword('');
+  };
+
   const buildOnboardingMessage = (creds: NonNullable<typeof createdCredentials>) => {
     const loginUrl = `${window.location.origin}/login`;
     const bookingUrl = `${window.location.origin}/book/${creds.slug}`;
@@ -143,33 +208,40 @@ export const SuperAdminPage: React.FC = () => {
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] hover:underline"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> Back to Dashboard
-            </Link>
-            <h1 className="mt-1 flex items-center gap-2 font-heading text-2xl font-extrabold text-[#141619]">
+            <h1 className="flex items-center gap-2 font-heading text-2xl font-extrabold text-[#141619]">
               <Shield className="h-6 w-6 text-[#0F766E]" />
               Style Inn Super Admin — Multi-Tenant Console
             </h1>
-            <p className="text-xs text-[#6B7280]">
-              Provision Pakistani clinics &amp; salons with instant login credentials, control
-              active subscriptions, and onboard owners on WhatsApp.
+            <p className="mt-0.5 text-xs text-[#6B7280]">
+              Provision Pakistani clinics &amp; salons with instant login credentials, open any
+              tenant dashboard, and onboard owners on WhatsApp.
             </p>
           </div>
-          <span className="font-mono-num rounded-xl border border-[#E7E4DD] bg-white px-3.5 py-2 text-xs font-bold text-[#141619]">
-            {tenants.length} Tenants • {tenants.filter((t) => t.is_active).length} Active
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono-num rounded-xl border border-[#E7E4DD] bg-white px-3.5 py-2 text-xs font-bold text-[#141619]">
+              {tenants.length} Tenants • {tenants.filter((t) => t.is_active).length} Active
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                void signOut();
+                navigate('/login');
+              }}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E7E4DD] bg-white px-3 text-xs font-semibold text-[#6B7280] hover:bg-[#FAF8F5] hover:text-[#141619]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          </div>
         </div>
 
-        {/* Newly Created Tenant Credentials Banner */}
+        {/* Newly Created / Updated Tenant Credentials Banner */}
         {createdCredentials && (
           <div className="rounded-2xl border border-[#0F766E]/30 bg-white p-5 shadow-editorial">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0F766E]">
-                  <CheckCircle2 className="h-4 w-4" /> Tenant Created &amp; Login Provisioned
+                  <CheckCircle2 className="h-4 w-4" /> Client Login Provisioned
                 </p>
                 <h3 className="mt-1 font-heading text-lg font-bold text-[#141619]">
                   {createdCredentials.businessName}
@@ -183,7 +255,7 @@ export const SuperAdminPage: React.FC = () => {
                   </p>
                   {createdCredentials.password ? (
                     <p>
-                      Initial Password:{' '}
+                      Password:{' '}
                       <strong className="font-mono-num text-[#141619]">
                         {createdCredentials.password}
                       </strong>
@@ -224,7 +296,11 @@ export const SuperAdminPage: React.FC = () => {
                   }}
                   className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-3.5 text-xs font-semibold text-[#141619] hover:bg-white"
                 >
-                  {copiedCreds ? <Check className="h-4 w-4 text-[#0F766E]" /> : <Copy className="h-4 w-4" />}
+                  {copiedCreds ? (
+                    <Check className="h-4 w-4 text-[#0F766E]" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
                   {copiedCreds ? 'Copied!' : 'Copy Details'}
                 </button>
               </div>
@@ -302,7 +378,6 @@ export const SuperAdminPage: React.FC = () => {
               />
             </div>
 
-            {/* Client Login Email */}
             <div>
               <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-[#374151]">
                 <Mail className="h-3.5 w-3.5 text-[#0F766E]" /> Client Login Email *
@@ -317,7 +392,6 @@ export const SuperAdminPage: React.FC = () => {
               />
             </div>
 
-            {/* Initial Password */}
             <div>
               <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-[#374151]">
                 <Lock className="h-3.5 w-3.5 text-[#0F766E]" /> Initial Password (6+ chars)
@@ -441,50 +515,152 @@ export const SuperAdminPage: React.FC = () => {
                     {t.owner_name ? `${t.owner_name} • ` : ''}
                     {t.city || t.address}
                   </p>
-                  {t.owner_email && (
+                  {t.owner_email ? (
                     <p className="mt-1 flex items-center gap-1 text-xs font-medium text-[#141619]">
                       <Mail className="h-3 w-3 text-[#0F766E]" />
                       {t.owner_email}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] font-medium text-[#D97706]">
+                      No client login email set yet
                     </p>
                   )}
                   <p className="font-mono-num mt-1 text-xs text-[#4B5563]">{t.phone}</p>
                   <p className="font-mono-num mt-1 text-[11px] text-[#0F766E]">/book/{t.slug}</p>
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-[#E7E4DD] pt-3">
-                  <button
-                    type="button"
-                    onClick={() => void toggleTenantActive(t.id, !t.is_active)}
-                    className={`min-h-[40px] flex-1 rounded-xl px-3 text-xs font-semibold transition ${
-                      t.is_active
-                        ? 'border border-[#DC2626]/30 bg-[#DC2626]/5 text-[#DC2626] hover:bg-[#DC2626]/10'
-                        : 'bg-[#0F766E] text-white hover:bg-[#0D635C]'
-                    }`}
-                  >
-                    {t.is_active ? 'Suspend' : 'Activate'}
-                  </button>
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-3 text-xs font-semibold text-[#141619] hover:bg-white"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5 text-[#0F766E]" />
-                    WhatsApp
-                  </a>
-                  <Link
-                    to={`/book/${t.slug}`}
-                    className="flex min-h-[40px] items-center justify-center rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-2.5 text-[#6B7280] hover:text-[#141619]"
-                    title="Open Public Booking Page"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </Link>
+                <div className="mt-4 space-y-2 border-t border-[#E7E4DD] pt-3">
+                  {/* Primary Actions: Open Dashboard + Set Login */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={openingId === t.id}
+                      onClick={() => void handleOpenDashboard(t)}
+                      className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-3 text-xs font-semibold text-white transition hover:bg-[#0D635C]"
+                    >
+                      <LayoutDashboard className="h-3.5 w-3.5" />
+                      {openingId === t.id ? 'Opening...' : 'Open Dashboard'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginModalTenant(t);
+                        setModalEmail(t.owner_email || '');
+                        setModalPassword('');
+                        setModalError('');
+                      }}
+                      className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-3 text-xs font-semibold text-[#141619] hover:bg-white"
+                    >
+                      <KeyRound className="h-3.5 w-3.5 text-[#0F766E]" />
+                      {t.owner_email ? 'Update Login' : 'Set Login'}
+                    </button>
+                  </div>
+
+                  {/* Secondary Actions: Suspend + WhatsApp + Public Link */}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void toggleTenantActive(t.id, !t.is_active)}
+                      className={`min-h-[38px] flex-1 rounded-xl px-3 text-xs font-semibold transition ${
+                        t.is_active
+                          ? 'border border-[#DC2626]/30 bg-[#DC2626]/5 text-[#DC2626] hover:bg-[#DC2626]/10'
+                          : 'bg-[#141619] text-white hover:bg-[#272A30]'
+                      }`}
+                    >
+                      {t.is_active ? 'Suspend' : 'Activate'}
+                    </button>
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#E7E4DD] bg-white px-3 text-xs font-semibold text-[#141619] hover:bg-[#FAF8F5]"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 text-[#0F766E]" />
+                      WhatsApp
+                    </a>
+                    <Link
+                      to={`/book/${t.slug}`}
+                      className="flex min-h-[38px] items-center justify-center rounded-xl border border-[#E7E4DD] bg-white px-2.5 text-[#6B7280] hover:text-[#141619]"
+                      title="Open Public Booking Page"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
       </div>
+
+      {/* Modal: Set / Create Client Login for Existing Tenant */}
+      {loginModalTenant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141619]/55 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#E7E4DD] bg-white p-6 shadow-editorial">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="font-heading text-lg font-bold text-[#141619]">
+                  Set Client Login — {loginModalTenant.name}
+                </h3>
+                <p className="text-xs text-[#6B7280]">
+                  Create Email + Password login or link their Gmail for 1-click Google Sign-In.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLoginModalTenant(null)}
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#6B7280] hover:bg-[#FAF8F5]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAssignLoginSubmit} className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                  Client Login Email *
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={modalEmail}
+                  onChange={(e) => setModalEmail(e.target.value)}
+                  placeholder="client@gmail.com"
+                  className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-3 text-sm outline-none focus:border-[#0F766E] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#374151]">
+                  Password (6+ chars — or leave blank for Gmail / Google Sign-In)
+                </label>
+                <input
+                  type="text"
+                  value={modalPassword}
+                  onChange={(e) => setModalPassword(e.target.value)}
+                  placeholder="e.g. Salon@123"
+                  className="font-mono-num min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-3 text-sm outline-none focus:border-[#0F766E] focus:bg-white"
+                />
+              </div>
+
+              {modalError && (
+                <p className="rounded-xl bg-[#DC2626]/5 px-3 py-2 text-xs font-medium text-[#DC2626]">
+                  {modalError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={modalSaving}
+                className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0D635C] disabled:opacity-60"
+              >
+                {modalSaving ? 'Saving Login...' : 'Save & Provision Client Login'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
