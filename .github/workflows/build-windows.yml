@@ -1,0 +1,33 @@
+name: Build Windows Installer (.exe)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Electron Windows NSIS Installer
+        run: |
+          npm install --no-save electron electron-builder
+          npx electron-builder --win --x64
+
+      - name: Upload Windows .exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: styleinn-booking-windows-exe
+          path: release/*.exe
