@@ -12,6 +12,7 @@ service cloud.firestore {
     // Fields:
     //   - id: string (required, == businessId, 1-128 chars, immutable)
     //   - owner_user_id: string | null (optional/nullable, 1-128 chars when string, immutable for owner)
+    //   - owner_email: string | null (optional/nullable, 0-160 chars when string, immutable for owner)
     //   - slug: string (required, 1-100 chars, lowercase alphanumeric + hyphens)
     //   - name: string (required, 1-120 chars)
     //   - business_type: string (required, enum: 'clinic' | 'salon')
@@ -86,10 +87,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
     function isSuperAdmin() {
       return isAuthenticated() &&
              request.auth.token.email == 'javedpak@gmail.com' &&
@@ -112,11 +109,26 @@ service cloud.firestore {
              get(businessPath(businessId)).data.is_active == true;
     }
 
+    function isOwnerOfBusinessData(bizData) {
+      return isAuthenticated() && (
+        (('owner_user_id' in bizData) &&
+         bizData.owner_user_id is string &&
+         bizData.owner_user_id == request.auth.uid) ||
+        (('owner_email' in bizData) &&
+         bizData.owner_email is string &&
+         bizData.owner_email.size() > 0 &&
+         ('email' in request.auth.token) &&
+         request.auth.token.email != null &&
+         ('email_verified' in request.auth.token) &&
+         request.auth.token.email_verified == true &&
+         bizData.owner_email == request.auth.token.email)
+      );
+    }
+
     function isBusinessOwner(businessId) {
       return isAuthenticated() &&
              businessExists(businessId) &&
-             ('owner_user_id' in get(businessPath(businessId)).data) &&
-             get(businessPath(businessId)).data.owner_user_id == request.auth.uid;
+             isOwnerOfBusinessData(get(businessPath(businessId)).data);
     }
 
     function hasRequiredFields(fields) {
@@ -137,9 +149,7 @@ service cloud.firestore {
     }
 
     function isBusinessDocOwner() {
-      return isAuthenticated() &&
-             ('owner_user_id' in resource.data) &&
-             resource.data.owner_user_id == request.auth.uid;
+      return isOwnerOfBusinessData(resource.data);
     }
 
     function uidNotModified() {
@@ -209,7 +219,7 @@ service cloud.firestore {
 
     function isValidBusiness(data, businessId) {
       return hasOnlyAllowedFields([
-               'id', 'owner_user_id', 'slug', 'name', 'business_type',
+               'id', 'owner_user_id', 'owner_email', 'slug', 'name', 'business_type',
                'phone', 'address', 'city', 'owner_name', 'logo_url',
                'open_time', 'close_time', 'slot_interval_mins',
                'owner_pin', 'is_active', 'created_at'
@@ -222,6 +232,7 @@ service cloud.firestore {
              isValidString(data.id, 1, 128) &&
              data.id == businessId &&
              isValidOptionalString(data, 'owner_user_id', 1, 128) &&
+             isValidOptionalString(data, 'owner_email', 0, 160) &&
              isValidSlug(data.slug) &&
              isValidString(data.name, 1, 120) &&
              data.business_type in ['clinic', 'salon'] &&
@@ -342,7 +353,7 @@ service cloud.firestore {
                           uidUnchanged())
                        );
 
-      // Owner can update settings but CANNOT escalate is_active or owner_user_id.
+      // Owner can update settings but CANNOT escalate is_active, owner_user_id, or owner_email.
       // Super Admin has full update privileges.
       allow update: if isValidBusiness(request.resource.data, businessId) &&
                        areImmutableFieldsUnchanged(['id', 'created_at']) &&
@@ -350,7 +361,7 @@ service cloud.firestore {
                          isSuperAdmin() ||
                          (isBusinessDocOwner() &&
                           uidNotModified() &&
-                          areImmutableFieldsUnchanged(['owner_user_id', 'is_active']))
+                          areImmutableFieldsUnchanged(['owner_user_id', 'owner_email', 'is_active']))
                        );
 
       // Only Super Admin can delete a tenant business.

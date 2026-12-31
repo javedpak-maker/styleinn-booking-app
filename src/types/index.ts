@@ -18,6 +18,7 @@ export interface Business {
   address: string;
   city?: string;
   owner_name?: string;
+  owner_email?: string;
   logo_url: string | null;
   open_time: string; // "09:00"
   close_time: string; // "21:00"

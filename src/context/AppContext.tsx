@@ -36,6 +36,7 @@ import type {
 import { createDemoSeedData } from '../lib/demoData';
 import {
   auth,
+  createTenantAuthAccount,
   db,
   googleProvider,
   isFirebaseConfigured,
@@ -143,11 +144,13 @@ interface AppContextValue {
     slug: string;
     business_type: 'clinic' | 'salon';
     owner_name: string;
+    owner_email: string;
+    initial_password?: string;
     phone: string;
     city: string;
     address: string;
     is_active: boolean;
-  }) => Promise<{ error?: string }>;
+  }) => Promise<{ error?: string; tenant?: Business }>;
   toggleTenantActive: (tenantId: string, isActive: boolean) => Promise<void>;
   refreshTenants: () => Promise<void>;
 
@@ -271,12 +274,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  const loadFirestoreBusinessData = useCallback(async (userId: string) => {
+  const loadFirestoreBusinessData = useCallback(async (userId: string, userEmail?: string) => {
     if (!db) return;
     try {
-      const bizSnap = await getDocs(
+      let bizSnap = await getDocs(
         query(collection(db, 'businesses'), where('owner_user_id', '==', userId))
       );
+
+      if (bizSnap.empty && userEmail) {
+        bizSnap = await getDocs(
+          query(collection(db, 'businesses'), where('owner_email', '==', userEmail.toLowerCase()))
+        );
+      }
 
       if (bizSnap.empty) {
         const cachedBiz = await offlineDb.businesses.where('owner_user_id').equals(userId).first();
@@ -409,7 +418,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.removeItem(DEMO_MODE_FLAG);
         setIsDemoMode(false);
         setUser({ id: fbUser.uid, email: fbUser.email || '' });
-        void loadFirestoreBusinessData(fbUser.uid).finally(() => setLoading(false));
+        void loadFirestoreBusinessData(fbUser.uid, fbUser.email || undefined).finally(() =>
+          setLoading(false)
+        );
       } else {
         setUser(null);
         setLoading(false);
@@ -444,7 +455,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (cred.user) {
         setIsDemoMode(false);
         setUser({ id: cred.user.uid, email: cred.user.email || '' });
-        await loadFirestoreBusinessData(cred.user.uid);
+        await loadFirestoreBusinessData(cred.user.uid, cred.user.email || undefined);
       }
       return {};
     } catch (err) {
@@ -968,13 +979,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (!slugClean) return { error: 'Please provide a valid URL slug.' };
 
+      const emailClean = input.owner_email.trim().toLowerCase();
+      let provisionedUid: string | null = null;
+
+      if (!isDemoMode && db && emailClean && input.initial_password?.trim()) {
+        const authRes = await createTenantAuthAccount(emailClean, input.initial_password.trim());
+        if (authRes.error) {
+          return { error: authRes.error };
+        }
+        provisionedUid = authRes.uid || null;
+      }
+
       const newTenant: Business = {
         id: generateId('biz'),
-        owner_user_id: null,
+        owner_user_id: provisionedUid,
         slug: slugClean,
         name: input.name.trim(),
         business_type: input.business_type,
         owner_name: input.owner_name.trim(),
+        owner_email: emailClean || undefined,
         phone: input.phone.trim(),
         city: input.city.trim(),
         address: input.address.trim() || input.city.trim(),
@@ -991,13 +1014,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const nextTenants = [newTenant, ...tenants];
         setTenants(nextTenants);
         syncDemoPersistence({ tenants: nextTenants });
-        return {};
+        return { tenant: newTenant };
       }
 
       try {
         await setDoc(doc(db, 'businesses', newTenant.id), newTenant);
         setTenants((prev) => [newTenant, ...prev]);
-        return {};
+        return { tenant: newTenant };
       } catch (err) {
         return { error: err instanceof Error ? err.message : 'Failed to create tenant.' };
       }
