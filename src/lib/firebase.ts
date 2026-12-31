@@ -2,13 +2,26 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
+// Public Firebase Web SDK config for StyleInn (styleinn-97062).
+// Security is enforced via Firebase Auth + Cloud Firestore Security Rules.
+// Can be overridden via VITE_FIREBASE_* environment variables.
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined
+  apiKey:
+    (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined) ||
+    'AIzaSyCK4LQIkC03kgGKV8xUugE_eBFp9tOCvWs',
+  authDomain:
+    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) ||
+    'styleinn-97062.firebaseapp.com',
+  projectId:
+    (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined) || 'styleinn-97062',
+  storageBucket:
+    (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined) ||
+    'styleinn-97062.firebasestorage.app',
+  messagingSenderId:
+    (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined) || '139061119102',
+  appId:
+    (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined) ||
+    '1:139061119102:web:8008a965546ab7d24d302f'
 };
 
 export const isFirebaseConfigured = Boolean(
