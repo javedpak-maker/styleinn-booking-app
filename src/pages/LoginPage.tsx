@@ -382,6 +382,12 @@ export const LoginPage: React.FC = () => {
                   </svg>
                   {googleLoading ? 'Connecting to Google...' : 'Continue with Google (Gmail)'}
                 </button>
+
+                {error && (
+                  <div className="mt-3 rounded-xl border border-[#DC2626]/20 bg-[#DC2626]/5 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+                    {error}
+                  </div>
+                )}
               </>
             ) : (
               <>

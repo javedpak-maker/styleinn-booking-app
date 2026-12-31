@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import {
+  getRedirectResult,
   isSignInWithEmailLink,
   onAuthStateChanged,
   sendPasswordResetEmail as firebaseSendPasswordResetEmail,
@@ -7,6 +8,7 @@ import {
   signInWithEmailAndPassword,
   signInWithEmailLink,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   updatePassword as firebaseUpdatePassword
 } from 'firebase/auth';
@@ -379,6 +381,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
+    // Complete Google redirect sign-in if returning from mobile/popup-blocked redirect
+    void getRedirectResult(auth).catch(() => {
+      // Handled by auth state listener
+    });
+
     // Complete passwordless Email Link sign-in if returning from Gmail magic link
     if (isSignInWithEmailLink(auth, window.location.href)) {
       let storedEmail = localStorage.getItem(MAGIC_EMAIL_STORAGE_KEY) || '';
@@ -441,6 +448,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return {};
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return {};
+        } catch (redirectErr) {
+          return {
+            error:
+              redirectErr instanceof Error ? redirectErr.message : 'Google redirect sign-in failed.'
+          };
+        }
+      }
+      if (code === 'auth/unauthorized-domain') {
+        return {
+          error: `Domain "${window.location.hostname}" is not authorized in Firebase. Add "${window.location.hostname}" in Firebase Console → Authentication → Settings → Authorized domains.`
+        };
+      }
       const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
       return { error: msg };
     }
@@ -462,6 +486,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem(MAGIC_EMAIL_STORAGE_KEY, email);
       return {};
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
+        return {
+          error: `Domain "${window.location.hostname}" is not authorized in Firebase. Add "${window.location.hostname}" in Firebase Console → Authentication → Settings → Authorized domains.`
+        };
+      }
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          error:
+            'Email Link (passwordless) is disabled in Firebase. Open Firebase Console → Authentication → Sign-in method → Email/Password → enable "Email link (passwordless sign-in)".'
+        };
+      }
       const msg = err instanceof Error ? err.message : 'Could not send login link.';
       return { error: msg };
     }
