@@ -53,6 +53,7 @@ interface AppContextValue {
   enterDemoMode: () => void;
   exitDemoMode: () => void;
   signInWithGoogle: () => Promise<{ error?: string }>;
+  signInWithMagicLink: (email: string) => Promise<{ error?: string }>;
   signInWithPassword: (email: string, password: string) => Promise<{ error?: string }>;
   sendPasswordResetEmail: (email: string) => Promise<{ error?: string }>;
   updatePassword: (newPassword: string) => Promise<{ error?: string }>;
@@ -246,7 +247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!supabase) return;
     try {
       const { data: biz, error: bizErr } = await supabase
-        .from('businesses')
+        .from('booking_businesses')
         .select('*')
         .eq('owner_user_id', userId)
         .maybeSingle();
@@ -267,11 +268,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const [specRes, srvRes, cliRes, apptRes] = await Promise.all([
-        supabase.from('staff_specialists').select('*').eq('business_id', biz.id).order('name'),
-        supabase.from('services').select('*').eq('business_id', biz.id).order('name'),
-        supabase.from('clients').select('*').eq('business_id', biz.id).order('created_at', { ascending: false }),
+        supabase.from('booking_staff_specialists').select('*').eq('business_id', biz.id).order('name'),
+        supabase.from('booking_services').select('*').eq('business_id', biz.id).order('name'),
+        supabase.from('booking_clients').select('*').eq('business_id', biz.id).order('created_at', { ascending: false }),
         supabase
-          .from('appointments')
+          .from('booking_appointments')
           .select('*')
           .eq('business_id', biz.id)
           .order('appointment_date', { ascending: false })
@@ -315,7 +316,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     const { data } = await supabase
-      .from('businesses')
+      .from('booking_businesses')
       .select('*')
       .order('created_at', { ascending: false });
     if (data) {
@@ -411,6 +412,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       provider: 'google',
       options: {
         redirectTo: `${window.location.origin}/`
+      }
+    });
+    if (error) return { error: error.message };
+    return {};
+  }, []);
+
+  const signInWithMagicLink = useCallback(async (email: string): Promise<{ error?: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        error:
+          'Supabase Auth is not connected yet. Click "Try Live Demo (No Login Needed)" to explore immediately.'
+      };
+    }
+    localStorage.removeItem(DEMO_MODE_FLAG);
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: {
+        emailRedirectTo: `${window.location.origin}/`
       }
     });
     if (error) return { error: error.message };
@@ -540,9 +559,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (!isDemoMode && supabase) {
           if (navigator.onLine) {
-            await supabase.from('clients').insert(client);
+            await supabase.from('booking_clients').insert(client);
           } else {
-            await enqueueSync('clients', 'upsert', client as unknown as Record<string, unknown>);
+            await enqueueSync('booking_clients', 'upsert', client as unknown as Record<string, unknown>);
             await refreshPendingCount();
           }
         }
@@ -578,13 +597,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ clients: updatedClients, appointments: nextAppts });
       } else if (navigator.onLine) {
-        const { error } = await supabase.from('appointments').insert(newAppt);
+        const { error } = await supabase.from('booking_appointments').insert(newAppt);
         if (error) {
-          await enqueueSync('appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
+          await enqueueSync('booking_appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
           await refreshPendingCount();
         }
       } else {
-        await enqueueSync('appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
+        await enqueueSync('booking_appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
 
@@ -618,9 +637,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ appointments: nextAppts });
       } else if (navigator.onLine) {
-        await supabase.from('appointments').upsert(updatedItem);
+        await supabase.from('booking_appointments').upsert(updatedItem);
       } else {
-        await enqueueSync('appointments', 'upsert', updatedItem as unknown as Record<string, unknown>);
+        await enqueueSync('booking_appointments', 'upsert', updatedItem as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -636,9 +655,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ appointments: nextAppts });
       } else if (navigator.onLine) {
-        await supabase.from('appointments').delete().eq('id', id);
+        await supabase.from('booking_appointments').delete().eq('id', id);
       } else {
-        await enqueueSync('appointments', 'delete', { id });
+        await enqueueSync('booking_appointments', 'delete', { id });
         await refreshPendingCount();
       }
     },
@@ -669,9 +688,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ clients: nextClients });
       } else if (navigator.onLine) {
-        await supabase.from('clients').upsert(record);
+        await supabase.from('booking_clients').upsert(record);
       } else {
-        await enqueueSync('clients', 'upsert', record as unknown as Record<string, unknown>);
+        await enqueueSync('booking_clients', 'upsert', record as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
       return record;
@@ -703,9 +722,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ specialists: next });
       } else if (navigator.onLine) {
-        await supabase.from('staff_specialists').upsert(record);
+        await supabase.from('booking_staff_specialists').upsert(record);
       } else {
-        await enqueueSync('staff_specialists', 'upsert', record as unknown as Record<string, unknown>);
+        await enqueueSync('booking_staff_specialists', 'upsert', record as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -721,9 +740,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ specialists: next });
       } else if (navigator.onLine) {
-        await supabase.from('staff_specialists').delete().eq('id', id);
+        await supabase.from('booking_staff_specialists').delete().eq('id', id);
       } else {
-        await enqueueSync('staff_specialists', 'delete', { id });
+        await enqueueSync('booking_staff_specialists', 'delete', { id });
         await refreshPendingCount();
       }
     },
@@ -754,9 +773,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ services: next });
       } else if (navigator.onLine) {
-        await supabase.from('services').upsert(record);
+        await supabase.from('booking_services').upsert(record);
       } else {
-        await enqueueSync('services', 'upsert', record as unknown as Record<string, unknown>);
+        await enqueueSync('booking_services', 'upsert', record as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -772,9 +791,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ services: next });
       } else if (navigator.onLine) {
-        await supabase.from('services').delete().eq('id', id);
+        await supabase.from('booking_services').delete().eq('id', id);
       } else {
-        await enqueueSync('services', 'delete', { id });
+        await enqueueSync('booking_services', 'delete', { id });
         await refreshPendingCount();
       }
     },
@@ -792,9 +811,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isDemoMode || !supabase) {
         syncDemoPersistence({ business: nextBiz });
       } else if (navigator.onLine) {
-        await supabase.from('businesses').update(patch).eq('id', business.id);
+        await supabase.from('booking_businesses').update(patch).eq('id', business.id);
       } else {
-        await enqueueSync('businesses', 'upsert', nextBiz as unknown as Record<string, unknown>);
+        await enqueueSync('booking_businesses', 'upsert', nextBiz as unknown as Record<string, unknown>);
         await refreshPendingCount();
       }
     },
@@ -892,7 +911,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {};
       }
 
-      const { error } = await supabase.from('businesses').insert(newTenant);
+      const { error } = await supabase.from('booking_businesses').insert(newTenant);
       if (error) return { error: error.message };
       setTenants((prev) => [newTenant, ...prev]);
       return {};
@@ -912,7 +931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      await supabase.from('businesses').update({ is_active: isActive }).eq('id', tenantId);
+      await supabase.from('booking_businesses').update({ is_active: isActive }).eq('id', tenantId);
     },
     [isDemoMode, syncDemoPersistence, tenants]
   );
@@ -971,7 +990,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const { data: biz, error: bizErr } = await supabase
-        .from('businesses')
+        .from('booking_businesses')
         .select('*')
         .eq('slug', slug)
         .maybeSingle();
@@ -988,13 +1007,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const [specRes, srvRes, slotRes] = await Promise.all([
         supabase
-          .from('staff_specialists')
+          .from('booking_staff_specialists')
           .select('*')
           .eq('business_id', biz.id)
           .eq('is_active', true),
-        supabase.from('services').select('*').eq('business_id', biz.id).eq('is_active', true),
+        supabase.from('booking_services').select('*').eq('business_id', biz.id).eq('is_active', true),
         supabase
-          .from('appointments')
+          .from('booking_appointments')
           .select('specialist_id, appointment_date, time_slot, status')
           .eq('business_id', biz.id)
           .in('status', ['booked', 'checked_in', 'completed'])
@@ -1026,6 +1045,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enterDemoMode,
     exitDemoMode,
     signInWithGoogle,
+    signInWithMagicLink,
     signInWithPassword,
     sendPasswordResetEmail,
     updatePassword,

@@ -79,7 +79,12 @@ export interface Appointment {
 
 export interface SyncQueueItem {
   id?: number;
-  table: 'businesses' | 'staff_specialists' | 'services' | 'clients' | 'appointments';
+  table:
+    | 'booking_businesses'
+    | 'booking_staff_specialists'
+    | 'booking_services'
+    | 'booking_clients'
+    | 'booking_appointments';
   operation: 'upsert' | 'delete';
   payload: Record<string, unknown>;
   created_at: string;

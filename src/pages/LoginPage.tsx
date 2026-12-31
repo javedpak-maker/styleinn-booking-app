@@ -16,16 +16,37 @@ import { isSupabaseConfigured, STYLEINN_WHATSAPP } from '../lib/supabase';
 import { buildWhatsAppUrl } from '../lib/formatters';
 
 export const LoginPage: React.FC = () => {
-  const { enterDemoMode, signInWithGoogle, signInWithPassword, sendPasswordResetEmail } = useApp();
+  const {
+    enterDemoMode,
+    signInWithGoogle,
+    signInWithMagicLink,
+    signInWithPassword,
+    sendPasswordResetEmail
+  } = useApp();
   const navigate = useNavigate();
 
-  const [view, setView] = useState<'login' | 'forgot'>('login');
+  const [view, setView] = useState<'magic' | 'password' | 'forgot'>('magic');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const [magicSent, setMagicSent] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+
+  const handleMagicLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setMagicSent(false);
+    setSubmitting(true);
+    const res = await signInWithMagicLink(email.trim());
+    setSubmitting(false);
+    if (res.error) {
+      setError(res.error);
+    } else {
+      setMagicSent(true);
+    }
+  };
 
   const handleGoogleLogin = async () => {
     setError('');
@@ -161,16 +182,16 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Client Login / Forgot Password Card */}
+        {/* Right Client Login / Magic Link / Forgot Password Card */}
         <div className="lg:col-span-6">
           <div className="rounded-2xl border border-[#E7E4DD] bg-white p-6 shadow-editorial sm:p-8">
-            {view === 'login' ? (
+            {view !== 'forgot' ? (
               <>
                 <h2 className="font-heading text-xl font-bold text-[#141619]">
-                  Client &amp; Clinic Sign In
+                  Client &amp; Super Admin Sign In
                 </h2>
                 <p className="mt-1 text-xs text-[#6B7280]">
-                  Sign in with your Style Inn tenant email &amp; password.
+                  Sign in passwordlessly with your Gmail link, Google, or Email &amp; Password.
                 </p>
 
                 {!isSupabaseConfigured && (
@@ -180,104 +201,187 @@ export const LoginPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* 1-Click Google (Gmail) Sign-In — No Password Needed */}
-                <div className="mt-5">
+                {/* Mode Switcher: Passwordless Magic Link vs Email & Password */}
+                <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#FAF8F5] p-1">
                   <button
                     type="button"
-                    onClick={handleGoogleLogin}
-                    disabled={googleLoading}
-                    className="flex min-h-[48px] w-full items-center justify-center gap-3 rounded-xl border border-[#E7E4DD] bg-white px-4 py-2.5 text-sm font-semibold text-[#141619] shadow-xs transition hover:border-[#0F766E]/40 hover:bg-[#FAF8F5] disabled:opacity-60"
+                    onClick={() => {
+                      setError('');
+                      setMagicSent(false);
+                      setView('magic');
+                    }}
+                    className={`min-h-[40px] rounded-lg text-xs font-semibold transition ${
+                      view === 'magic'
+                        ? 'bg-white text-[#0F766E] shadow-xs'
+                        : 'text-[#6B7280] hover:text-[#141619]'
+                    }`}
                   >
-                    <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="#4285F4"
-                        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.29 14.3A7.22 7.22 0 0 1 4.91 12c0-.8.14-1.57.38-2.3V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l4-3.1z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l4 3.1c.94-2.84 3.59-4.95 6.71-4.95z"
-                      />
-                    </svg>
-                    {googleLoading ? 'Connecting to Google...' : 'Continue with Google (Gmail)'}
+                    1-Click Email Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError('');
+                      setMagicSent(false);
+                      setView('password');
+                    }}
+                    className={`min-h-[40px] rounded-lg text-xs font-semibold transition ${
+                      view === 'password'
+                        ? 'bg-white text-[#141619] shadow-xs'
+                        : 'text-[#6B7280] hover:text-[#141619]'
+                    }`}
+                  >
+                    Email &amp; Password
                   </button>
                 </div>
+
+                {view === 'magic' ? (
+                  magicSent ? (
+                    <div className="mt-5 space-y-3 rounded-xl border border-[#0F766E]/25 bg-[#0F766E]/5 p-4 text-xs">
+                      <p className="font-semibold text-[#0F766E]">Login Link Sent!</p>
+                      <p className="leading-relaxed text-[#141619]">
+                        Open your Gmail inbox at <strong>{email}</strong> and click the magic login
+                        link — you&apos;ll be signed in automatically with no password required.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setMagicSent(false)}
+                        className="font-semibold text-[#0F766E] hover:underline"
+                      >
+                        Use a different email
+                      </button>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleMagicLogin} className="mt-5 space-y-4">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[#374151]">
+                          Gmail / Email Address (No Password Needed)
+                        </label>
+                        <div className="relative">
+                          <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
+                          <input
+                            type="email"
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="javedpak@gmail.com"
+                            className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] pl-10 pr-3.5 text-sm text-[#141619] outline-none transition focus:border-[#0F766E] focus:bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      {error && (
+                        <div className="rounded-xl border border-[#DC2626]/20 bg-[#DC2626]/5 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+                          {error}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0D635C] disabled:opacity-60"
+                      >
+                        {submitting ? 'Sending Login Link...' : 'Send 1-Click Login Link to Email'}
+                      </button>
+                    </form>
+                  )
+                ) : (
+                  <form onSubmit={handleLogin} className="mt-5 space-y-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#374151]">
+                        Email Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
+                        <input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="owner@alshifaclinic.pk"
+                          className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] pl-10 pr-3.5 text-sm text-[#141619] outline-none transition focus:border-[#0F766E] focus:bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <label className="block text-xs font-semibold text-[#374151]">Password</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setError('');
+                            setResetSent(false);
+                            setView('forgot');
+                          }}
+                          className="text-xs font-semibold text-[#0F766E] hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
+                        <input
+                          type="password"
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] pl-10 pr-3.5 text-sm text-[#141619] outline-none transition focus:border-[#0F766E] focus:bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    {error && (
+                      <div className="rounded-xl border border-[#DC2626]/20 bg-[#DC2626]/5 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+                        {error}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#141619] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#272A30] disabled:opacity-60"
+                    >
+                      {submitting ? 'Signing in...' : 'Sign In to Dashboard'}
+                    </button>
+                  </form>
+                )}
 
                 <div className="my-5 flex items-center gap-3">
                   <div className="h-px flex-1 bg-[#E7E4DD]" />
                   <span className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
-                    or email &amp; password
+                    or Google OAuth
                   </span>
                   <div className="h-px flex-1 bg-[#E7E4DD]" />
                 </div>
 
-                <form onSubmit={handleLogin} className="space-y-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-[#374151]">
-                      Email Address
-                    </label>
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="owner@alshifaclinic.pk"
-                        className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] pl-10 pr-3.5 text-sm text-[#141619] outline-none transition focus:border-[#0F766E] focus:bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <label className="block text-xs font-semibold text-[#374151]">Password</label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setError('');
-                          setResetSent(false);
-                          setView('forgot');
-                        }}
-                        className="text-xs font-semibold text-[#0F766E] hover:underline"
-                      >
-                        Forgot password?
-                      </button>
-                    </div>
-                    <div className="relative">
-                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] pl-10 pr-3.5 text-sm text-[#141619] outline-none transition focus:border-[#0F766E] focus:bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  {error && (
-                    <div className="rounded-xl border border-[#DC2626]/20 bg-[#DC2626]/5 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
-                      {error}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#141619] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#272A30] disabled:opacity-60"
-                  >
-                    {submitting ? 'Signing in...' : 'Sign In to Dashboard'}
-                  </button>
-                </form>
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={googleLoading}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-3 rounded-xl border border-[#E7E4DD] bg-white px-4 py-2.5 text-sm font-semibold text-[#141619] shadow-xs transition hover:border-[#0F766E]/40 hover:bg-[#FAF8F5] disabled:opacity-60"
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.29 14.3A7.22 7.22 0 0 1 4.91 12c0-.8.14-1.57.38-2.3V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l4-3.1z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l4 3.1c.94-2.84 3.59-4.95 6.71-4.95z"
+                    />
+                  </svg>
+                  {googleLoading ? 'Connecting to Google...' : 'Continue with Google (Gmail)'}
+                </button>
               </>
             ) : (
               <>
@@ -286,7 +390,7 @@ export const LoginPage: React.FC = () => {
                   onClick={() => {
                     setError('');
                     setResetSent(false);
-                    setView('login');
+                    setView('password');
                   }}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] hover:underline"
                 >
@@ -320,7 +424,7 @@ export const LoginPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setResetSent(false);
-                        setView('login');
+                        setView('password');
                       }}
                       className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#141619] px-4 text-sm font-semibold text-white hover:bg-[#272A30]"
                     >
