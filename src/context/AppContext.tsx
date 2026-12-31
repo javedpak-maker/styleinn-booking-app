@@ -53,6 +53,8 @@ interface AppContextValue {
   enterDemoMode: () => void;
   exitDemoMode: () => void;
   signInWithPassword: (email: string, password: string) => Promise<{ error?: string }>;
+  sendPasswordResetEmail: (email: string) => Promise<{ error?: string }>;
+  updatePassword: (newPassword: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
 
   // Data
@@ -416,6 +418,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [loadSupabaseBusinessData]
   );
+
+  const sendPasswordResetEmail = useCallback(
+    async (email: string): Promise<{ error?: string }> => {
+      if (!isSupabaseConfigured || !supabase) {
+        return {
+          error:
+            'Supabase Auth is not connected yet. Once your Supabase project is linked, reset emails will be sent automatically. For manual reset, contact Style Inn Support on WhatsApp.'
+        };
+      }
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`
+      });
+      if (error) return { error: error.message };
+      return {};
+    },
+    []
+  );
+
+  const updatePassword = useCallback(async (newPassword: string): Promise<{ error?: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { error: 'Supabase Auth is not configured in this environment.' };
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) return { error: error.message };
+    return {};
+  }, []);
 
   const signOut = useCallback(async () => {
     localStorage.removeItem(DEMO_MODE_FLAG);
@@ -979,6 +1007,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enterDemoMode,
     exitDemoMode,
     signInWithPassword,
+    sendPasswordResetEmail,
+    updatePassword,
     signOut,
     business,
     specialists,

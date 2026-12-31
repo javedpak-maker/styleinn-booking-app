@@ -5,6 +5,7 @@ import { AppLayout } from './components/AppLayout';
 import { NewBookingModal } from './components/NewBookingModal';
 import { TokenSlipModal } from './components/TokenSlipModal';
 import { LoginPage } from './pages/LoginPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SuspendedPage } from './pages/SuspendedPage';
 import { PublicBookingPage } from './pages/PublicBookingPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
@@ -89,6 +90,7 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/book/:slug" element={<PublicBookingPage />} />
           <Route path="/super-admin" element={<SuperAdminPage />} />
           <Route path="/*" element={<ProtectedShell />} />
