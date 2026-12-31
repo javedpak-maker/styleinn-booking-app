@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Sparkles,
@@ -17,6 +17,8 @@ import { buildWhatsAppUrl } from '../lib/formatters';
 
 export const LoginPage: React.FC = () => {
   const {
+    user,
+    isSuperAdmin,
     enterDemoMode,
     signInWithGoogle,
     signInWithMagicLink,
@@ -24,6 +26,14 @@ export const LoginPage: React.FC = () => {
     sendPasswordResetEmail
   } = useApp();
   const navigate = useNavigate();
+
+  // Automatically redirect away from /login as soon as Firebase Auth signs the user in
+  // (covers Google Popup, Google Redirect, Magic Link, and existing sessions)
+  useEffect(() => {
+    if (user) {
+      navigate(isSuperAdmin ? '/super-admin' : '/', { replace: true });
+    }
+  }, [user, isSuperAdmin, navigate]);
 
   const [view, setView] = useState<'magic' | 'password' | 'forgot'>('magic');
   const [email, setEmail] = useState('');
@@ -55,6 +65,8 @@ export const LoginPage: React.FC = () => {
     setGoogleLoading(false);
     if (res.error) {
       setError(res.error);
+    } else {
+      navigate('/', { replace: true });
     }
   };
 
