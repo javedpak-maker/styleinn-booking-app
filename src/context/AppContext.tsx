@@ -1025,6 +1025,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       try {
         await setDoc(doc(db, 'businesses', newTenant.id), newTenant);
+
+        // Auto-seed 1 starter Specialist and 1 starter Service so /book/:slug works immediately
+        const starterSpec: Specialist = {
+          id: generateId('spec'),
+          business_id: newTenant.id,
+          name: newTenant.owner_name || 'Lead Specialist',
+          role_title:
+            newTenant.business_type === 'clinic' ? 'Consultant' : 'Senior Specialist',
+          working_days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+          is_active: true
+        };
+        const starterSrv: Service = {
+          id: generateId('srv'),
+          business_id: newTenant.id,
+          name:
+            newTenant.business_type === 'clinic'
+              ? 'General Consultation'
+              : 'Standard Appointment',
+          duration_mins: 30,
+          fee_pkr: 1500,
+          is_active: true
+        };
+        await Promise.all([
+          setDoc(doc(db, 'staff_specialists', starterSpec.id), starterSpec),
+          setDoc(doc(db, 'services', starterSrv.id), starterSrv)
+        ]);
+
         setTenants((prev) => [newTenant, ...prev]);
         return { tenant: newTenant };
       } catch (err) {
@@ -1179,7 +1206,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const bizSnap = await getDocs(
-        query(collection(db, 'businesses'), where('slug', '==', slug))
+        query(
+          collection(db, 'businesses'),
+          where('slug', '==', slug),
+          where('is_active', '==', true)
+        )
       );
 
       if (bizSnap.empty) {

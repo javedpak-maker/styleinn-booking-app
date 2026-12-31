@@ -352,33 +352,40 @@ export const PublicBookingPage: React.FC = () => {
               <span className="text-xs font-semibold text-[#0F766E]">Selected</span>
             )}
           </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {srvs.map((srv) => {
-              const active = selectedServiceId === srv.id;
-              return (
-                <button
-                  key={srv.id}
-                  type="button"
-                  onClick={() => setSelectedServiceId(srv.id)}
-                  className={`flex min-h-[60px] items-center justify-between rounded-xl border p-3.5 text-left transition ${
-                    active
-                      ? 'border-[#0F766E] bg-[#0F766E]/5 ring-1 ring-[#0F766E]'
-                      : 'border-[#E7E4DD] bg-[#FAF8F5]/50 hover:border-[#0F766E]/50 hover:bg-white'
-                  }`}
-                >
-                  <div className="min-w-0 pr-2">
-                    <p className="truncate text-sm font-semibold text-[#141619]">{srv.name}</p>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-[#6B7280]">
-                      <Clock className="h-3 w-3" /> {srv.duration_mins} min
-                    </p>
-                  </div>
-                  <span className="font-mono-num shrink-0 text-sm font-bold text-[#0F766E]">
-                    {formatPKR(srv.fee_pkr)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {srvs.length === 0 ? (
+            <p className="rounded-xl bg-[#FAF8F5] p-3.5 text-xs text-[#6B7280]">
+              No services have been added yet. The business owner can add services in{' '}
+              <strong>Dashboard → Settings</strong>.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {srvs.map((srv) => {
+                const active = selectedServiceId === srv.id;
+                return (
+                  <button
+                    key={srv.id}
+                    type="button"
+                    onClick={() => setSelectedServiceId(srv.id)}
+                    className={`flex min-h-[60px] items-center justify-between rounded-xl border p-3.5 text-left transition ${
+                      active
+                        ? 'border-[#0F766E] bg-[#0F766E]/5 ring-1 ring-[#0F766E]'
+                        : 'border-[#E7E4DD] bg-[#FAF8F5]/50 hover:border-[#0F766E]/50 hover:bg-white'
+                    }`}
+                  >
+                    <div className="min-w-0 pr-2">
+                      <p className="truncate text-sm font-semibold text-[#141619]">{srv.name}</p>
+                      <p className="mt-0.5 flex items-center gap-1 text-xs text-[#6B7280]">
+                        <Clock className="h-3 w-3" /> {srv.duration_mins} min
+                      </p>
+                    </div>
+                    <span className="font-mono-num shrink-0 text-sm font-bold text-[#0F766E]">
+                      {formatPKR(srv.fee_pkr)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Step 2: Pick Specialist */}
@@ -386,32 +393,39 @@ export const PublicBookingPage: React.FC = () => {
           <h2 className="mb-3 font-heading text-base font-bold text-[#141619]">
             2. Choose {biz.business_type === 'clinic' ? 'Doctor / Specialist' : 'Stylist / Specialist'}
           </h2>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            {specs.map((spec) => {
-              const active = selectedSpecialistId === spec.id;
-              return (
-                <button
-                  key={spec.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedSpecialistId(spec.id);
-                    setSelectedSlot('');
-                  }}
-                  className={`flex min-h-[64px] flex-col justify-center rounded-xl border p-3.5 text-left transition ${
-                    active
-                      ? 'border-[#0F766E] bg-[#0F766E]/5 ring-1 ring-[#0F766E]'
-                      : 'border-[#E7E4DD] bg-[#FAF8F5]/50 hover:border-[#0F766E]/50 hover:bg-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <User className="h-4 w-4 text-[#0F766E]" />
-                    <span className="text-sm font-semibold text-[#141619]">{spec.name}</span>
-                  </div>
-                  <span className="mt-1 text-xs text-[#6B7280]">{spec.role_title}</span>
-                </button>
-              );
-            })}
-          </div>
+          {specs.length === 0 ? (
+            <p className="rounded-xl bg-[#FAF8F5] p-3.5 text-xs text-[#6B7280]">
+              No specialists have been added yet. The business owner can add doctors/staff in{' '}
+              <strong>Dashboard → Settings</strong>.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {specs.map((spec) => {
+                const active = selectedSpecialistId === spec.id;
+                return (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSpecialistId(spec.id);
+                      setSelectedSlot('');
+                    }}
+                    className={`flex min-h-[64px] flex-col justify-center rounded-xl border p-3.5 text-left transition ${
+                      active
+                        ? 'border-[#0F766E] bg-[#0F766E]/5 ring-1 ring-[#0F766E]'
+                        : 'border-[#E7E4DD] bg-[#FAF8F5]/50 hover:border-[#0F766E]/50 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <User className="h-4 w-4 text-[#0F766E]" />
+                      <span className="text-sm font-semibold text-[#141619]">{spec.name}</span>
+                    </div>
+                    <span className="mt-1 text-xs text-[#6B7280]">{spec.role_title}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Step 3: Pick Date & Available Time Slot */}
