@@ -16,15 +16,26 @@ import { isSupabaseConfigured, STYLEINN_WHATSAPP } from '../lib/supabase';
 import { buildWhatsAppUrl } from '../lib/formatters';
 
 export const LoginPage: React.FC = () => {
-  const { enterDemoMode, signInWithPassword, sendPasswordResetEmail } = useApp();
+  const { enterDemoMode, signInWithGoogle, signInWithPassword, sendPasswordResetEmail } = useApp();
   const navigate = useNavigate();
 
   const [view, setView] = useState<'login' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const [resetSent, setResetSent] = useState(false);
+
+  const handleGoogleLogin = async () => {
+    setError('');
+    setGoogleLoading(true);
+    const res = await signInWithGoogle();
+    setGoogleLoading(false);
+    if (res.error) {
+      setError(res.error);
+    }
+  };
 
   const handleTryDemo = () => {
     enterDemoMode();
@@ -169,7 +180,45 @@ export const LoginPage: React.FC = () => {
                   </div>
                 )}
 
-                <form onSubmit={handleLogin} className="mt-5 space-y-4">
+                {/* 1-Click Google (Gmail) Sign-In — No Password Needed */}
+                <div className="mt-5">
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogin}
+                    disabled={googleLoading}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-3 rounded-xl border border-[#E7E4DD] bg-white px-4 py-2.5 text-sm font-semibold text-[#141619] shadow-xs transition hover:border-[#0F766E]/40 hover:bg-[#FAF8F5] disabled:opacity-60"
+                  >
+                    <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.29 14.3A7.22 7.22 0 0 1 4.91 12c0-.8.14-1.57.38-2.3V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l4-3.1z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l4 3.1c.94-2.84 3.59-4.95 6.71-4.95z"
+                      />
+                    </svg>
+                    {googleLoading ? 'Connecting to Google...' : 'Continue with Google (Gmail)'}
+                  </button>
+                </div>
+
+                <div className="my-5 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-[#E7E4DD]" />
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
+                    or email &amp; password
+                  </span>
+                  <div className="h-px flex-1 bg-[#E7E4DD]" />
+                </div>
+
+                <form onSubmit={handleLogin} className="space-y-4">
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-[#374151]">
                       Email Address

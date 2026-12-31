@@ -110,8 +110,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_slot
   WHERE status IN ('booked', 'checked_in', 'completed');
 
 -- ----------------------------------------------------------------------------
--- HELPER FUNCTION: Check if current auth user owns a given business_id
+-- HELPER FUNCTIONS: Business Owner & Super Admin checks
 -- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.is_super_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT lower(coalesce(auth.jwt() ->> 'email', '')) = 'javedpak@gmail.com';
+$$;
+
 CREATE OR REPLACE FUNCTION public.is_business_owner(target_business_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -123,7 +131,7 @@ AS $$
     FROM public.businesses b
     WHERE b.id = target_business_id
       AND b.owner_user_id = auth.uid()
-  );
+  ) OR public.is_super_admin();
 $$;
 
 -- Helper view for public slot availability (exposes only non-PII slot lock info)
@@ -153,27 +161,34 @@ ALTER TABLE public.appointments ENABLE ROW LEVEL SECURITY;
 -- ----------------------------------------------------------------------------
 -- RLS POLICIES: businesses
 -- ----------------------------------------------------------------------------
--- Public can view active businesses (needed for /book/:slug)
+-- Public can view active businesses (needed for /book/:slug), owner & super admin can view all
 DROP POLICY IF EXISTS "Public can read active businesses" ON public.businesses;
 CREATE POLICY "Public can read active businesses"
   ON public.businesses FOR SELECT
   TO anon, authenticated
-  USING (is_active = true OR owner_user_id = auth.uid());
+  USING (is_active = true OR owner_user_id = auth.uid() OR public.is_super_admin());
 
--- Authenticated owner can update their own business
+-- Authenticated owner or super admin can update business
 DROP POLICY IF EXISTS "Owner can update own business" ON public.businesses;
 CREATE POLICY "Owner can update own business"
   ON public.businesses FOR UPDATE
   TO authenticated
-  USING (owner_user_id = auth.uid())
-  WITH CHECK (owner_user_id = auth.uid());
+  USING (owner_user_id = auth.uid() OR public.is_super_admin())
+  WITH CHECK (owner_user_id = auth.uid() OR public.is_super_admin());
 
--- Authenticated user can create a business (for onboarding / super admin)
+-- Super admin or authenticated user can create a business
 DROP POLICY IF EXISTS "Authenticated can insert business" ON public.businesses;
 CREATE POLICY "Authenticated can insert business"
   ON public.businesses FOR INSERT
   TO authenticated
-  WITH CHECK (true);
+  WITH CHECK (owner_user_id = auth.uid() OR owner_user_id IS NULL OR public.is_super_admin());
+
+-- Super admin can delete a tenant business if needed
+DROP POLICY IF EXISTS "Super admin can delete business" ON public.businesses;
+CREATE POLICY "Super admin can delete business"
+  ON public.businesses FOR DELETE
+  TO authenticated
+  USING (public.is_super_admin());
 
 -- ----------------------------------------------------------------------------
 -- RLS POLICIES: staff_specialists

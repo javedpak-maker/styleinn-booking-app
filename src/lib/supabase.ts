@@ -21,7 +21,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 
 export const SUPER_ADMIN_EMAIL =
   (import.meta.env.VITE_SUPER_ADMIN_EMAIL as string | undefined)?.trim().toLowerCase() ||
-  'admin@styleinn.co.uk';
+  'javedpak@gmail.com';
 
 export const STYLEINN_WHATSAPP =
   (import.meta.env.VITE_STYLEINN_WHATSAPP as string | undefined)?.replace(/[^\d]/g, '') ||

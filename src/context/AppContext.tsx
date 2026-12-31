@@ -52,6 +52,7 @@ interface AppContextValue {
   // Actions: Auth
   enterDemoMode: () => void;
   exitDemoMode: () => void;
+  signInWithGoogle: () => Promise<{ error?: string }>;
   signInWithPassword: (email: string, password: string) => Promise<{ error?: string }>;
   sendPasswordResetEmail: (email: string) => Promise<{ error?: string }>;
   updatePassword: (newPassword: string) => Promise<{ error?: string }>;
@@ -396,6 +397,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const exitDemoMode = useCallback(() => {
     localStorage.removeItem(DEMO_MODE_FLAG);
     setIsDemoMode(false);
+  }, []);
+
+  const signInWithGoogle = useCallback(async (): Promise<{ error?: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        error:
+          'Google Sign-In requires Supabase env keys (VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY) + Google Provider enabled in Supabase Auth. Use "Try Live Demo" to test right now.'
+      };
+    }
+    localStorage.removeItem(DEMO_MODE_FLAG);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/`
+      }
+    });
+    if (error) return { error: error.message };
+    return {};
   }, []);
 
   const signInWithPassword = useCallback(
@@ -1006,6 +1025,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     verifyOwnerPin,
     enterDemoMode,
     exitDemoMode,
+    signInWithGoogle,
     signInWithPassword,
     sendPasswordResetEmail,
     updatePassword,

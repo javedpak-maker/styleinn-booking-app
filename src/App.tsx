@@ -16,8 +16,17 @@ import { SettingsPage } from './pages/SettingsPage';
 import type { Appointment, Client } from './types';
 
 const ProtectedShell: React.FC = () => {
-  const { loading, isDemoMode, user, isSuspended, business, clients, specialists, services } =
-    useApp();
+  const {
+    loading,
+    isDemoMode,
+    user,
+    isSuperAdmin,
+    isSuspended,
+    business,
+    clients,
+    specialists,
+    services
+  } = useApp();
 
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [rebookClient, setRebookClient] = useState<Client | null>(null);
@@ -38,6 +47,11 @@ const ProtectedShell: React.FC = () => {
 
   if (!isDemoMode && !user) {
     return <Navigate to="/login" replace />;
+  }
+
+  // If Super Admin (javedpak@gmail.com) logs in without a personal clinic row, open Super Admin Console directly
+  if (!isDemoMode && isSuperAdmin && !business) {
+    return <Navigate to="/super-admin" replace />;
   }
 
   if (isSuspended) {
