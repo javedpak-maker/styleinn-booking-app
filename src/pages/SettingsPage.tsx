@@ -10,7 +10,9 @@ import {
   Trash2,
   Copy,
   Check,
-  RotateCcw
+  RotateCcw,
+  Pencil,
+  X
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { FullBackupSnapshot } from '../types';
@@ -48,11 +50,18 @@ export const SettingsPage: React.FC = () => {
   // Add Specialist form
   const [specName, setSpecName] = useState('');
   const [specRole, setSpecRole] = useState('');
+  const [editingSpecId, setEditingSpecId] = useState<string | null>(null);
+  const [editSpecName, setEditSpecName] = useState('');
+  const [editSpecRole, setEditSpecRole] = useState('');
 
   // Add Service form
   const [srvName, setSrvName] = useState('');
   const [srvDuration, setSrvDuration] = useState(30);
   const [srvFee, setSrvFee] = useState(2000);
+  const [editingSrvId, setEditingSrvId] = useState<string | null>(null);
+  const [editSrvName, setEditSrvName] = useState('');
+  const [editSrvFee, setEditSrvFee] = useState(0);
+  const [editSrvDuration, setEditSrvDuration] = useState(30);
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [restoreMsg, setRestoreMsg] = useState('');
@@ -284,24 +293,87 @@ export const SettingsPage: React.FC = () => {
           </h2>
 
           <div className="space-y-2">
-            {specialists.map((sp) => (
-              <div
-                key={sp.id}
-                className="flex items-center justify-between rounded-xl border border-[#E7E4DD] bg-[#FAF8F5]/60 px-3.5 py-2.5"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-[#141619]">{sp.name}</p>
-                  <p className="text-xs text-[#6B7280]">{sp.role_title}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void deleteSpecialist(sp.id)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7280] hover:bg-white hover:text-[#DC2626]"
+            {specialists.map((sp) => {
+              const isEditing = editingSpecId === sp.id;
+              return (
+                <div
+                  key={sp.id}
+                  className="rounded-xl border border-[#E7E4DD] bg-[#FAF8F5]/60 px-3.5 py-2.5"
                 >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
+                  {isEditing ? (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        value={editSpecName}
+                        onChange={(e) => setEditSpecName(e.target.value)}
+                        placeholder="Specialist name"
+                        className="min-h-[40px] flex-1 rounded-lg border border-[#0F766E] bg-white px-2.5 text-xs outline-none"
+                      />
+                      <input
+                        value={editSpecRole}
+                        onChange={(e) => setEditSpecRole(e.target.value)}
+                        placeholder="Role / Title"
+                        className="min-h-[40px] flex-1 rounded-lg border border-[#E7E4DD] bg-white px-2.5 text-xs outline-none focus:border-[#0F766E]"
+                      />
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!editSpecName.trim()) return;
+                            await upsertSpecialist({
+                              ...sp,
+                              name: editSpecName.trim(),
+                              role_title: editSpecRole.trim() || 'Specialist'
+                            });
+                            setEditingSpecId(null);
+                          }}
+                          className="flex min-h-[40px] items-center justify-center rounded-lg bg-[#0F766E] px-3 text-xs font-semibold text-white"
+                          title="Save specialist"
+                        >
+                          <Check className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingSpecId(null)}
+                          className="flex min-h-[40px] items-center justify-center rounded-lg border border-[#E7E4DD] bg-white px-2.5 text-xs text-[#6B7280]"
+                          title="Cancel"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-[#141619]">{sp.name}</p>
+                        <p className="text-xs text-[#6B7280]">{sp.role_title}</p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSpecId(sp.id);
+                            setEditSpecName(sp.name);
+                            setEditSpecRole(sp.role_title);
+                          }}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7280] hover:bg-white hover:text-[#0F766E]"
+                          title="Edit Specialist"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteSpecialist(sp.id)}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7280] hover:bg-white hover:text-[#DC2626]"
+                          title="Delete Specialist"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <form onSubmit={handleAddSpecialist} className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -335,26 +407,101 @@ export const SettingsPage: React.FC = () => {
           </h2>
 
           <div className="space-y-2">
-            {services.map((srv) => (
-              <div
-                key={srv.id}
-                className="flex items-center justify-between rounded-xl border border-[#E7E4DD] bg-[#FAF8F5]/60 px-3.5 py-2.5"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-[#141619]">{srv.name}</p>
-                  <p className="font-mono-num text-xs text-[#6B7280]">
-                    {formatPKR(srv.fee_pkr)} • {srv.duration_mins} min
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void deleteService(srv.id)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7280] hover:bg-white hover:text-[#DC2626]"
+            {services.map((srv) => {
+              const isEditing = editingSrvId === srv.id;
+              return (
+                <div
+                  key={srv.id}
+                  className="rounded-xl border border-[#E7E4DD] bg-[#FAF8F5]/60 px-3.5 py-2.5"
                 >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
+                  {isEditing ? (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                      <input
+                        value={editSrvName}
+                        onChange={(e) => setEditSrvName(e.target.value)}
+                        placeholder="Service name"
+                        className="min-h-[40px] rounded-lg border border-[#0F766E] bg-white px-2.5 text-xs outline-none sm:col-span-5"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={editSrvFee}
+                        onChange={(e) => setEditSrvFee(Number(e.target.value) || 0)}
+                        placeholder="Fee PKR"
+                        className="font-mono-num min-h-[40px] rounded-lg border border-[#E7E4DD] bg-white px-2.5 text-xs outline-none focus:border-[#0F766E] sm:col-span-3"
+                      />
+                      <input
+                        type="number"
+                        min={5}
+                        value={editSrvDuration}
+                        onChange={(e) => setEditSrvDuration(Number(e.target.value) || 20)}
+                        placeholder="Mins"
+                        className="font-mono-num min-h-[40px] rounded-lg border border-[#E7E4DD] bg-white px-2.5 text-xs outline-none focus:border-[#0F766E] sm:col-span-2"
+                      />
+                      <div className="flex gap-1 sm:col-span-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!editSrvName.trim()) return;
+                            await upsertService({
+                              ...srv,
+                              name: editSrvName.trim(),
+                              fee_pkr: Number(editSrvFee) || 0,
+                              duration_mins: Number(editSrvDuration) || 20
+                            });
+                            setEditingSrvId(null);
+                          }}
+                          className="flex min-h-[40px] flex-1 items-center justify-center rounded-lg bg-[#0F766E] text-white"
+                          title="Save service"
+                        >
+                          <Check className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingSrvId(null)}
+                          className="flex min-h-[40px] items-center justify-center rounded-lg border border-[#E7E4DD] bg-white px-2 text-[#6B7280]"
+                          title="Cancel"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-[#141619]">{srv.name}</p>
+                        <p className="font-mono-num text-xs text-[#6B7280]">
+                          {formatPKR(srv.fee_pkr)} • {srv.duration_mins} min
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSrvId(srv.id);
+                            setEditSrvName(srv.name);
+                            setEditSrvFee(srv.fee_pkr);
+                            setEditSrvDuration(srv.duration_mins);
+                          }}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7280] hover:bg-white hover:text-[#0F766E]"
+                          title="Edit Service"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteService(srv.id)}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7280] hover:bg-white hover:text-[#DC2626]"
+                          title="Delete Service"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <form onSubmit={handleAddService} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-12">
