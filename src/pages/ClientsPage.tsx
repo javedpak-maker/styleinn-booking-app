@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Search, Phone, CalendarPlus, MessageCircle, FileText, Save, Banknote } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Appointment, Client } from '../types';
-import { buildWhatsAppUrl, formatPKR, formatReadableDate } from '../lib/formatters';
+import { buildWhatsAppUrl, formatPKR, formatReadableDate, getTerminology } from '../lib/formatters';
 import { CollectFeeModal } from '../components/CollectFeeModal';
 
 interface ClientsPageProps {
@@ -20,18 +20,37 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
     updateAppointmentStatus
   } = useApp();
   const [query, setQuery] = useState('');
+  const [filterMode, setFilterMode] = useState<'all' | 'pending'>('all');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [editingNotes, setEditingNotes] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
   const [collectAppt, setCollectAppt] = useState<Appointment | null>(null);
 
+  const terms = getTerminology(business?.business_type);
+
+  const getClientPending = (clientId: string) => {
+    return appointments
+      .filter(
+        (a) => a.client_id === clientId && a.status !== 'cancelled' && a.status !== 'no_show'
+      )
+      .reduce(
+        (s, a) => s + Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0)),
+        0
+      );
+  };
+
+  const pendingClientsCount = useMemo(() => {
+    return clients.filter((c) => getClientPending(c.id) > 0).length;
+  }, [clients, appointments]);
+
   const filteredClients = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q)
-    );
-  }, [clients, query]);
+    return clients.filter((c) => {
+      if (filterMode === 'pending' && getClientPending(c.id) <= 0) return false;
+      if (!q) return true;
+      return c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q);
+    });
+  }, [clients, query, filterMode, appointments]);
 
   const selectedClient = clients.find((c) => c.id === selectedClientId) || filteredClients[0] || null;
 
@@ -70,21 +89,49 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-extrabold tracking-tight text-[#141619]">
-            Client &amp; Patient Directory
+            {terms.person} Directory
           </h1>
           <p className="text-xs text-[#6B7280]">
-            {clients.length} registered records • Complete visit history &amp; 1-click re-booking
+            {clients.length} registered {terms.people.toLowerCase()} • Complete visit history,
+            pending dues &amp; 1-click re-booking
           </p>
         </div>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name or phone..."
-            className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-white pl-10 pr-3.5 text-sm outline-none focus:border-[#0F766E]"
-          />
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="flex rounded-xl border border-[#E7E4DD] bg-white p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setFilterMode('all')}
+              className={`min-h-[38px] rounded-lg px-3 transition ${
+                filterMode === 'all'
+                  ? 'bg-[#141619] text-white'
+                  : 'text-[#6B7280] hover:text-[#141619]'
+              }`}
+            >
+              All ({clients.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterMode('pending')}
+              className={`min-h-[38px] rounded-lg px-3 transition ${
+                filterMode === 'pending'
+                  ? 'bg-[#D97706] text-white'
+                  : 'text-[#B45309] hover:bg-[#D97706]/10'
+              }`}
+            >
+              Pending Dues ({pendingClientsCount})
+            </button>
+          </div>
+
+          <div className="relative flex-1 sm:w-64 sm:flex-none">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Search ${terms.person.toLowerCase()} or phone...`}
+              className="min-h-[44px] w-full rounded-xl border border-[#E7E4DD] bg-white pl-10 pr-3.5 text-sm outline-none focus:border-[#0F766E]"
+            />
+          </div>
         </div>
       </div>
 
@@ -101,6 +148,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
               const spent = appointments
                 .filter((a) => a.client_id === client.id)
                 .reduce((s, a) => s + (Number(a.paid_amount) || 0), 0);
+              const due = getClientPending(client.id);
               const active = selectedClient?.id === client.id;
 
               return (
@@ -111,20 +159,29 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
                   className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left transition ${
                     active
                       ? 'border-[#0F766E] bg-white ring-1 ring-[#0F766E] shadow-card'
+                      : due > 0
+                      ? 'border-[#D97706]/35 bg-white hover:border-[#D97706]'
                       : 'border-[#E7E4DD] bg-white hover:border-[#D6D3CB]'
                   }`}
                 >
                   <div className="min-w-0 pr-2">
-                    <p className="truncate font-heading text-sm font-bold text-[#141619]">
-                      {client.name}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate font-heading text-sm font-bold text-[#141619]">
+                        {client.name}
+                      </p>
+                      {due > 0 && (
+                        <span className="font-mono-num rounded-full bg-[#D97706]/15 px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
+                          Due: {formatPKR(due)}
+                        </span>
+                      )}
+                    </div>
                     <p className="font-mono-num mt-0.5 flex items-center gap-1 text-xs text-[#6B7280]">
                       <Phone className="h-3 w-3" /> {client.phone}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-mono-num text-xs font-bold text-[#0F766E]">
-                      {formatPKR(spent)}
+                      Paid {formatPKR(spent)}
                     </p>
                     <p className="text-[11px] text-[#6B7280]">
                       {visitCount} {visitCount === 1 ? 'visit' : 'visits'}
@@ -205,7 +262,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
                 <div className="mb-1.5 flex items-center justify-between">
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[#374151]">
                     <FileText className="h-3.5 w-3.5 text-[#0F766E]" />
-                    Medical / Service Notes
+                    {terms.notesLabel}
                   </label>
                   {savedNotice && (
                     <span className="text-xs font-semibold text-[#0F766E]">Saved!</span>
@@ -226,7 +283,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
                       }
                     }}
                     onChange={(e) => setEditingNotes(e.target.value)}
-                    placeholder="Allergies, treatment preferences, skin type..."
+                    placeholder={terms.notesPlaceholder}
                     className="w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] p-3 text-sm outline-none focus:border-[#0F766E] focus:bg-white"
                   />
                   <button

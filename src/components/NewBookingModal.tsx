@@ -6,6 +6,7 @@ import {
   formatPKR,
   generateTimeSlots,
   getNextTokenNumber,
+  getTerminology,
   getTodayISO
 } from '../lib/formatters';
 
@@ -95,6 +96,8 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({
   }, [availableSlots, isOpen, timeSlot]);
 
   if (!isOpen || !business) return null;
+
+  const terms = getTerminology(business.business_type);
 
   const handleSelectExistingClient = (clientId: string) => {
     const found = clients.find((c) => c.id === clientId);
@@ -190,14 +193,16 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({
           {clients.length > 0 && !prefillClient && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#6B7280]">
-                Quick-Fill Existing Client (Optional)
+                Quick-Fill Existing {terms.person} (Optional)
               </label>
               <select
                 defaultValue=""
                 onChange={(e) => handleSelectExistingClient(e.target.value)}
                 className="min-h-[42px] w-full rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-3 text-xs text-[#141619] outline-none focus:border-[#0F766E]"
               >
-                <option value="">-- New Client or Select Returning Client --</option>
+                <option value="">
+                  -- New {terms.person} or Select Returning {terms.person} --
+                </option>
                 {clients.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.phone})
@@ -210,7 +215,7 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#374151]">
-                Client / Patient Name *
+                {terms.person} Name *
               </label>
               <input
                 required
@@ -253,7 +258,7 @@ export const NewBookingModal: React.FC<NewBookingModalProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#374151]">
-                Specialist *
+                {terms.specialist} *
               </label>
               <select
                 required

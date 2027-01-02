@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { FullBackupSnapshot } from '../types';
-import { downloadTextFile, formatPKR } from '../lib/formatters';
+import { downloadTextFile, formatPKR, getTerminology } from '../lib/formatters';
 import { exportAppointmentsCSV } from '../lib/exporters';
 
 export const SettingsPage: React.FC = () => {
@@ -83,6 +83,8 @@ export const SettingsPage: React.FC = () => {
   }
 
   if (!business) return null;
+
+  const terms = getTerminology(business.business_type);
 
   const publicUrl = `${window.location.origin}/book/${business.slug}`;
 
@@ -289,7 +291,7 @@ export const SettingsPage: React.FC = () => {
         <section className="rounded-2xl border border-[#E7E4DD] bg-white p-5 shadow-card">
           <h2 className="mb-3 flex items-center gap-2 font-heading text-base font-bold text-[#141619]">
             <Users className="h-4 w-4 text-[#0F766E]" />
-            Doctors / Specialists ({specialists.length})
+            {terms.specialists} ({specialists.length})
           </h2>
 
           <div className="space-y-2">

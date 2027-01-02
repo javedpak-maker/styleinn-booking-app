@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { STYLEINN_WHATSAPP } from '../lib/firebase';
-import { buildWhatsAppUrl } from '../lib/formatters';
+import { buildWhatsAppUrl, getTerminology } from '../lib/formatters';
 import { PinLockModal } from './PinLockModal';
 
 interface AppLayoutProps {
@@ -72,9 +72,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, onOpenNewBooking
     'Assalam-o-Alaikum Style Inn! I tried the Live Demo of the Clinic & Salon Booking System (Rs. 9,999) and want to get it for my business.'
   );
 
+  const terms = getTerminology(business?.business_type);
+
   const navItems = [
     { label: 'Today', path: '/', icon: CalendarCheck, protected: false },
-    { label: 'Clients', path: '/clients', icon: Users, protected: false },
+    { label: terms.people, path: '/clients', icon: Users, protected: false },
     { label: 'Reports', path: '/reports', icon: BarChart3, protected: true },
     { label: 'Settings', path: '/settings', icon: Settings, protected: true }
   ];
@@ -387,7 +389,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, onOpenNewBooking
             }`}
           >
             <Users className="h-5 w-5" />
-            <span>Clients</span>
+            <span>{terms.people}</span>
           </button>
 
           <button

@@ -17,6 +17,7 @@ import {
   formatPKR,
   formatReadableDate,
   getOffsetDateISO,
+  getTerminology,
   getTodayISO
 } from '../lib/formatters';
 import {
@@ -107,6 +108,18 @@ export const ReportsPage: React.FC = () => {
       const total = list.reduce((sum, a) => sum + (Number(a.paid_amount) || 0), 0);
       return { method, count: list.length, total };
     });
+  }, [filtered]);
+
+  const terms = getTerminology(business?.business_type);
+
+  const pendingAppointments = useMemo(() => {
+    return filtered
+      .filter((a) => a.status !== 'cancelled' && a.status !== 'no_show')
+      .map((a) => {
+        const due = Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0));
+        return { appt: a, due };
+      })
+      .filter((item) => item.due > 0);
   }, [filtered]);
 
   if (roleMode === 'receptionist') {
@@ -342,7 +355,7 @@ export const ReportsPage: React.FC = () => {
         <section className="rounded-2xl border border-[#E7E4DD] bg-white p-5 shadow-card">
           <h2 className="mb-3 flex items-center gap-2 font-heading text-base font-bold text-[#141619]">
             <Users className="h-4 w-4 text-[#0F766E]" />
-            Doctor / Specialist Performance
+            {terms.specialist} Performance
           </h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -406,6 +419,74 @@ export const ReportsPage: React.FC = () => {
           </div>
         </section>
       </div>
+
+      {/* Pending Dues Breakdown by Patient / Client */}
+      {pendingAppointments.length > 0 && (
+        <section className="rounded-2xl border border-[#D97706]/30 bg-white p-5 shadow-card">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-heading text-base font-bold text-[#141619]">
+              Pending Dues — {terms.people} List ({pendingAppointments.length})
+            </h2>
+            <span className="font-mono-num rounded-full bg-[#D97706]/10 px-3 py-1 text-xs font-bold text-[#B45309]">
+              Total Pending: {formatPKR(stats.pendingDues)}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#E7E4DD] text-[#6B7280]">
+                  <th className="py-2 font-semibold">{terms.person}</th>
+                  <th className="py-2 font-semibold">Date &amp; Token</th>
+                  <th className="py-2 font-semibold">Service</th>
+                  <th className="py-2 text-right font-semibold">Pending</th>
+                  <th className="no-print py-2 text-right font-semibold">Remind</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#FAF8F5]">
+                {pendingAppointments.map(({ appt, due }) => {
+                  const person = clients.find((c) => c.id === appt.client_id);
+                  const srv = services.find((s) => s.id === appt.service_id);
+                  const remindUrl = buildWhatsAppUrl(
+                    person?.phone || '',
+                    `Assalam-o-Alaikum *${person?.name || terms.person}*,\nFriendly reminder from *${business.name}*: your pending balance for ${srv?.name || 'your visit'} (${appt.token_number}) is *${formatPKR(due)}*. Thank you!`
+                  );
+                  return (
+                    <tr key={appt.id} className="hover:bg-[#FAF8F5]/60">
+                      <td className="py-2.5">
+                        <p className="font-semibold text-[#141619]">
+                          {person?.name || terms.person}
+                        </p>
+                        <p className="font-mono-num text-[11px] text-[#6B7280]">
+                          {person?.phone || '-'}
+                        </p>
+                      </td>
+                      <td className="font-mono-num py-2.5 text-[#4B5563]">
+                        {appt.appointment_date} • {appt.token_number}
+                      </td>
+                      <td className="py-2.5 text-[#141619]">{srv?.name || 'Service'}</td>
+                      <td className="font-mono-num py-2.5 text-right font-bold text-[#D97706]">
+                        {formatPKR(due)}
+                      </td>
+                      <td className="no-print py-2.5 text-right">
+                        <a
+                          href={remindUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E7E4DD] bg-[#FAF8F5] px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] hover:bg-white"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          WhatsApp
+                        </a>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Crisp 400px Mobile WhatsApp Summary Card Preview (Used for HD PNG Export) */}
       <section className="no-print rounded-2xl border border-[#E7E4DD] bg-white p-5 shadow-card">

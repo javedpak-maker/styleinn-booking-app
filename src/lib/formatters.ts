@@ -1,4 +1,18 @@
-import type { Appointment, Business, Client, Service, Specialist } from '../types';
+import type { Appointment, Business, BusinessType, Client, Service, Specialist } from '../types';
+
+export function getTerminology(businessType?: BusinessType) {
+  const isClinic = businessType !== 'salon';
+  return {
+    person: isClinic ? 'Patient' : 'Client',
+    people: isClinic ? 'Patients' : 'Clients',
+    specialist: isClinic ? 'Doctor' : 'Stylist',
+    specialists: isClinic ? 'Doctors' : 'Stylists',
+    notesLabel: isClinic ? 'Medical / Clinical Notes' : 'Beauty / Service Preferences',
+    notesPlaceholder: isClinic
+      ? 'Allergies, symptoms, medical history...'
+      : 'Hair type, skin sensitivity, bridal preferences...'
+  };
+}
 
 export function formatPKR(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Appointment, AppointmentStatus } from '../types';
-import { formatPKR, formatReadableDate, getTodayISO } from '../lib/formatters';
+import { formatPKR, formatReadableDate, getTerminology, getTodayISO } from '../lib/formatters';
 import { CollectFeeModal } from '../components/CollectFeeModal';
 import { TokenSlipModal } from '../components/TokenSlipModal';
 
@@ -118,6 +118,8 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
   }, [dayAppointments]);
 
   if (!business) return null;
+
+  const terms = getTerminology(business.business_type);
 
   return (
     <div className="space-y-5">
@@ -234,7 +236,7 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
           onChange={(e) => setSpecialistFilter(e.target.value)}
           className="min-h-[42px] rounded-xl border border-[#E7E4DD] bg-white px-3 text-xs font-semibold text-[#141619] outline-none focus:border-[#0F766E]"
         >
-          <option value="all">All Specialists</option>
+          <option value="all">All {terms.specialists}</option>
           {specialists.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
