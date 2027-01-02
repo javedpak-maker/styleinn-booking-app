@@ -4,6 +4,7 @@ import {
   Download,
   Image as ImageIcon,
   MessageCircle,
+  Share2,
   Lock,
   Printer,
   TrendingUp,
@@ -21,7 +22,8 @@ import {
 import {
   exportAppointmentsCSV,
   exportElementAsPng,
-  exportReportAsA4Pdf
+  exportReportAsA4Pdf,
+  shareElementAsPngOnWhatsApp
 } from '../lib/exporters';
 
 type RangePreset = 'today' | 'week' | 'month' | 'custom';
@@ -32,6 +34,8 @@ export const ReportsPage: React.FC = () => {
   const [customStart, setCustomStart] = useState(getOffsetDateISO(-7));
   const [customEnd, setCustomEnd] = useState(getTodayISO());
   const [savingPng, setSavingPng] = useState(false);
+  const [sharingPng, setSharingPng] = useState(false);
+  const [shareHint, setShareHint] = useState('');
 
   const mobileCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -107,23 +111,42 @@ export const ReportsPage: React.FC = () => {
 
   if (!business) return null;
 
-  const ownerWhatsAppSummaryUrl = buildWhatsAppUrl(
-    business.phone,
-    [
-      `*${business.name} — Daily Summary*`,
-      `Period: ${rangeLabel}`,
-      ``,
-      `• Total Bookings: *${stats.total}*`,
-      `• Completed: *${stats.completed}*`,
-      `• Cancelled / No-Show: *${stats.cancelledNoShow}* (${stats.cancelRate}%)`,
-      `• Total Collection: *${formatPKR(stats.collection)}*`,
-      ``,
-      `*Cash Drawer / Galla:*`,
-      ...paymentBreakdown.map((p) => `  - ${p.method}: ${formatPKR(p.total)} (${p.count})`),
-      ``,
-      `Generated via StyleInn Booking`
-    ].join('\n')
-  );
+  const ownerSummaryCaption = [
+    `*${business.name} — Daily Summary*`,
+    `Period: ${rangeLabel}`,
+    ``,
+    `• Total Bookings: *${stats.total}*`,
+    `• Completed: *${stats.completed}*`,
+    `• Cancelled / No-Show: *${stats.cancelledNoShow}* (${stats.cancelRate}%)`,
+    `• Total Collection: *${formatPKR(stats.collection)}*`,
+    ``,
+    `*Cash Drawer / Galla:*`,
+    ...paymentBreakdown.map((p) => `  - ${p.method}: ${formatPKR(p.total)} (${p.count})`),
+    ``,
+    `Generated via StyleInn Booking`
+  ].join('\n');
+
+  const ownerWhatsAppSummaryUrl = buildWhatsAppUrl(business.phone, ownerSummaryCaption);
+
+  const handleShareSummaryPng = async () => {
+    if (!mobileCardRef.current) return;
+    setSharingPng(true);
+    setShareHint('');
+    try {
+      const res = await shareElementAsPngOnWhatsApp({
+        element: mobileCardRef.current,
+        filename: `${business.slug}-summary-${startDate}.png`,
+        title: `${business.name} — Summary (${rangeLabel})`,
+        caption: ownerSummaryCaption,
+        phone: business.phone
+      });
+      if (res.mode === 'clipboard_and_wa') {
+        setShareHint('Summary PNG copied! Press Ctrl+V in WhatsApp to send the card.');
+      }
+    } finally {
+      setSharingPng(false);
+    }
+  };
 
   const handleDownloadMobilePng = async () => {
     if (!mobileCardRef.current) return;
@@ -370,16 +393,33 @@ export const ReportsPage: React.FC = () => {
               Large-font vertical card built for zero pinch-to-zoom sharing on WhatsApp.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleDownloadMobilePng}
-            disabled={savingPng}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D635C]"
-          >
-            <ImageIcon className="h-4 w-4" />
-            {savingPng ? 'Exporting...' : 'Download PNG'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleShareSummaryPng}
+              disabled={sharingPng}
+              className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D635C] disabled:opacity-60"
+            >
+              <Share2 className="h-4 w-4" />
+              {sharingPng ? 'Preparing...' : 'Share PNG on WhatsApp'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadMobilePng}
+              disabled={savingPng}
+              className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E7E4DD] bg-[#FAF8F5] px-3.5 text-xs font-semibold text-[#141619] hover:bg-white"
+            >
+              <ImageIcon className="h-4 w-4 text-[#0F766E]" />
+              {savingPng ? 'Exporting...' : 'Save PNG'}
+            </button>
+          </div>
         </div>
+
+        {shareHint && (
+          <p className="mb-3 rounded-xl bg-[#0F766E]/10 px-3 py-2 text-xs font-semibold text-[#0F766E]">
+            {shareHint}
+          </p>
+        )}
 
         <div className="flex justify-center">
           <div

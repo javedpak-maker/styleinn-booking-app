@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Download, MessageCircle, Printer, X, CheckCircle2, MapPin, Calendar, Clock, User } from 'lucide-react';
+import { Download, MessageCircle, Printer, Share2, X, CheckCircle2, MapPin, Calendar, Clock, User } from 'lucide-react';
 import type { Appointment, Business, Client, Service, Specialist } from '../types';
 import {
   buildAppointmentWhatsAppMessage,
@@ -7,7 +7,7 @@ import {
   formatPKR,
   formatReadableDate
 } from '../lib/formatters';
-import { exportElementAsPng, printThermalSlip } from '../lib/exporters';
+import { exportElementAsPng, printThermalSlip, shareElementAsPngOnWhatsApp } from '../lib/exporters';
 
 interface TokenSlipModalProps {
   isOpen: boolean;
@@ -30,6 +30,8 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [shareHint, setShareHint] = useState('');
 
   if (!isOpen) return null;
 
@@ -38,10 +40,34 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
   const specialistName = specialist?.name || appointment.specialist_name || 'Specialist';
   const serviceName = service?.name || appointment.service_name || 'Appointment';
 
-  const whatsappUrl = buildWhatsAppUrl(
-    clientPhone,
-    buildAppointmentWhatsAppMessage({ business, appointment, client, specialist, service })
-  );
+  const whatsappMessage = buildAppointmentWhatsAppMessage({
+    business,
+    appointment,
+    client,
+    specialist,
+    service
+  });
+  const whatsappUrl = buildWhatsAppUrl(clientPhone, whatsappMessage);
+
+  const handleSharePngWhatsApp = async () => {
+    if (!cardRef.current) return;
+    setSharing(true);
+    setShareHint('');
+    try {
+      const res = await shareElementAsPngOnWhatsApp({
+        element: cardRef.current,
+        filename: `${business.slug}-${appointment.token_number.replace('#', '')}.png`,
+        title: `${business.name} — Token ${appointment.token_number}`,
+        caption: whatsappMessage,
+        phone: clientPhone
+      });
+      if (res.mode === 'clipboard_and_wa') {
+        setShareHint('PNG copied! Press Ctrl+V in WhatsApp to send the card.');
+      }
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const handleDownloadPng = async () => {
     if (!cardRef.current) return;
@@ -168,14 +194,23 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
 
         {/* Action Buttons */}
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={handleSharePngWhatsApp}
+            disabled={sharing}
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0D635C] disabled:opacity-60 sm:col-span-2"
+          >
+            <Share2 className="h-4 w-4" />
+            {sharing ? 'Preparing PNG Card...' : 'Share PNG Card on WhatsApp'}
+          </button>
           <a
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0D635C] sm:col-span-2"
+            className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0F766E]/30 bg-white px-4 py-2 text-xs font-semibold text-[#0F766E] transition hover:bg-[#0F766E]/5 sm:col-span-2"
           >
             <MessageCircle className="h-4 w-4" />
-            Send Confirmation on WhatsApp
+            Send Text Only on WhatsApp
           </a>
           <button
             type="button"
@@ -184,7 +219,7 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
             className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E7E4DD] bg-white px-3 py-2 text-xs font-semibold text-[#141619] transition hover:bg-[#FAF8F5]"
           >
             <Download className="h-4 w-4 text-[#0F766E]" />
-            {downloading ? 'Saving PNG...' : 'Mobile PNG Card'}
+            {downloading ? 'Saving PNG...' : 'Save PNG'}
           </button>
           <button
             type="button"
@@ -197,6 +232,12 @@ export const TokenSlipModal: React.FC<TokenSlipModalProps> = ({
             80mm Thermal Slip
           </button>
         </div>
+
+        {shareHint && (
+          <p className="mt-2.5 rounded-xl bg-[#0F766E]/10 px-3 py-2 text-center text-xs font-semibold text-[#0F766E]">
+            {shareHint}
+          </p>
+        )}
       </div>
     </div>
   );

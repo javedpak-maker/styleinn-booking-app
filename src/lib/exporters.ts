@@ -1,7 +1,7 @@
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import type { Appointment, Business, Client, Service, Specialist } from '../types';
-import { downloadTextFile, formatPKR, formatReadableDate } from './formatters';
+import { buildWhatsAppUrl, downloadTextFile, formatPKR, formatReadableDate } from './formatters';
 
 /**
  * 1. Mobile WhatsApp Card (HD PNG via html2canvas)
@@ -21,6 +21,87 @@ export async function exportElementAsPng(element: HTMLElement, filename: string)
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+}
+
+/**
+ * 1b. Share HD PNG Card Directly to WhatsApp (No Download Needed on Mobile!)
+ * - On Android / iOS / PWA: uses Web Share API Level 2 (navigator.share with PNG File)
+ *   so user taps WhatsApp directly from the native share sheet.
+ * - On Desktop: copies the HD PNG image to clipboard & opens the WhatsApp chat so user
+ *   simply presses Ctrl+V (falls back to PNG download if clipboard API is unavailable).
+ */
+export async function shareElementAsPngOnWhatsApp(params: {
+  element: HTMLElement;
+  filename: string;
+  title: string;
+  caption: string;
+  phone?: string;
+}): Promise<{ mode: 'native_share' | 'clipboard_and_wa' | 'downloaded' | 'cancelled' }> {
+  const { element, filename, title, caption, phone = '' } = params;
+  const safeName = filename.endsWith('.png') ? filename : `${filename}.png`;
+
+  const canvas = await html2canvas(element, {
+    scale: 2,
+    backgroundColor: '#FFFFFF',
+    useCORS: true,
+    logging: false
+  });
+
+  const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) {
+    throw new Error('Could not render PNG image.');
+  }
+
+  const file = new File([blob], safeName, { type: 'image/png' });
+
+  // 1. Mobile / PWA Native File Share (Android & iOS -> WhatsApp directly!)
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [file] })
+  ) {
+    try {
+      await navigator.share({
+        files: [file],
+        title,
+        text: caption
+      });
+      return { mode: 'native_share' };
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        return { mode: 'cancelled' };
+      }
+      // Fall through to desktop clipboard + WhatsApp
+    }
+  }
+
+  // 2. Desktop: Copy PNG directly to clipboard & open WhatsApp chat (just press Ctrl+V)
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.write === 'function' &&
+    typeof ClipboardItem !== 'undefined'
+  ) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      window.open(buildWhatsAppUrl(phone, caption), '_blank', 'noopener,noreferrer');
+      return { mode: 'clipboard_and_wa' };
+    } catch {
+      // Fall through to file download + WhatsApp
+    }
+  }
+
+  // 3. Fallback: Download PNG and open WhatsApp
+  const dataUrl = canvas.toDataURL('image/png');
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = safeName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.open(buildWhatsAppUrl(phone, caption), '_blank', 'noopener,noreferrer');
+  return { mode: 'downloaded' };
 }
 
 /**

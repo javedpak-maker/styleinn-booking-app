@@ -9,6 +9,7 @@ import {
   User,
   Download,
   MessageCircle,
+  Share2,
   ArrowLeft,
   ChevronRight
 } from 'lucide-react';
@@ -23,7 +24,7 @@ import {
   getOffsetDateISO,
   getTodayISO
 } from '../lib/formatters';
-import { exportElementAsPng } from '../lib/exporters';
+import { exportElementAsPng, shareElementAsPngOnWhatsApp } from '../lib/exporters';
 
 export const PublicBookingPage: React.FC = () => {
   const { slug = 'demo' } = useParams<{ slug: string }>();
@@ -52,6 +53,8 @@ export const PublicBookingPage: React.FC = () => {
   // Confirmation Token Card
   const [confirmedAppt, setConfirmedAppt] = useState<Appointment | null>(null);
   const [downloadingPng, setDownloadingPng] = useState(false);
+  const [sharingPng, setSharingPng] = useState(false);
+  const [shareHint, setShareHint] = useState('');
   const tokenCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -191,15 +194,33 @@ export const PublicBookingPage: React.FC = () => {
 
   // Confirmed Digital Token Card Screen
   if (confirmedAppt) {
-    const waUrl = buildWhatsAppUrl(
-      biz.phone,
-      buildAppointmentWhatsAppMessage({
-        business: biz,
-        appointment: confirmedAppt,
-        specialist: selectedSpecialist,
-        service: selectedService
-      })
-    );
+    const waText = buildAppointmentWhatsAppMessage({
+      business: biz,
+      appointment: confirmedAppt,
+      specialist: selectedSpecialist,
+      service: selectedService
+    });
+    const waUrl = buildWhatsAppUrl(biz.phone, waText);
+
+    const handleShareTokenPng = async () => {
+      if (!tokenCardRef.current) return;
+      setSharingPng(true);
+      setShareHint('');
+      try {
+        const res = await shareElementAsPngOnWhatsApp({
+          element: tokenCardRef.current,
+          filename: `${biz.slug}-${confirmedAppt.token_number.replace('#', '')}.png`,
+          title: `${biz.name} — Token ${confirmedAppt.token_number}`,
+          caption: waText,
+          phone: biz.phone
+        });
+        if (res.mode === 'clipboard_and_wa') {
+          setShareHint('Token PNG copied! Press Ctrl+V in WhatsApp to paste and send.');
+        }
+      } finally {
+        setSharingPng(false);
+      }
+    };
 
     return (
       <div className="min-h-screen bg-[#FAF8F5] px-4 py-8">
@@ -273,14 +294,30 @@ export const PublicBookingPage: React.FC = () => {
           </div>
 
           <div className="mt-5 space-y-2.5">
+            <button
+              type="button"
+              onClick={handleShareTokenPng}
+              disabled={sharingPng}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0D635C] disabled:opacity-60"
+            >
+              <Share2 className="h-4 w-4" />
+              {sharingPng ? 'Preparing Token PNG...' : 'Share Token PNG on WhatsApp'}
+            </button>
+
+            {shareHint && (
+              <p className="rounded-xl bg-[#0F766E]/10 px-3 py-2 text-center text-xs font-semibold text-[#0F766E]">
+                {shareHint}
+              </p>
+            )}
+
             <a
               href={waUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#0D635C]"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#0F766E]/30 bg-white px-4 py-2.5 text-sm font-semibold text-[#0F766E] transition hover:bg-[#0F766E]/5"
             >
               <MessageCircle className="h-4 w-4" />
-              Confirm on WhatsApp
+              Confirm Text on WhatsApp
             </a>
 
             <button
