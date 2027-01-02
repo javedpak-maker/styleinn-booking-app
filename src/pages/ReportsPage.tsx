@@ -26,7 +26,7 @@ import {
   shareElementAsPngOnWhatsApp
 } from '../lib/exporters';
 
-type RangePreset = 'today' | 'week' | 'month' | 'custom';
+type RangePreset = 'today' | 'week' | 'month' | 'all' | 'custom';
 
 export const ReportsPage: React.FC = () => {
   const { business, appointments, clients, specialists, services, roleMode } = useApp();
@@ -46,11 +46,16 @@ export const ReportsPage: React.FC = () => {
     }
     if (preset === 'week') {
       const s = getOffsetDateISO(-6);
-      return { startDate: s, endDate: today, rangeLabel: `Last 7 Days (${s} to ${today})` };
+      const e = getOffsetDateISO(7);
+      return { startDate: s, endDate: e, rangeLabel: `This Week (${s} to ${e})` };
     }
     if (preset === 'month') {
       const s = `${today.slice(0, 7)}-01`;
-      return { startDate: s, endDate: today, rangeLabel: `This Month (${s} to ${today})` };
+      const e = `${today.slice(0, 7)}-31`;
+      return { startDate: s, endDate: e, rangeLabel: `This Month (${s} to ${e})` };
+    }
+    if (preset === 'all') {
+      return { startDate: '2000-01-01', endDate: '2099-12-31', rangeLabel: 'All Time' };
     }
     return {
       startDate: customStart,
@@ -239,6 +244,7 @@ export const ReportsPage: React.FC = () => {
             { id: 'today', label: 'Today' },
             { id: 'week', label: 'This Week' },
             { id: 'month', label: 'This Month' },
+            { id: 'all', label: 'All Time' },
             { id: 'custom', label: 'Custom' }
           ] as const
         ).map((tab) => (

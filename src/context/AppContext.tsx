@@ -17,6 +17,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  onSnapshot,
   query,
   setDoc,
   updateDoc,
@@ -33,7 +34,7 @@ import type {
   Specialist,
   StaffRoleMode
 } from '../types';
-import { createDemoSeedData } from '../lib/demoData';
+import { createDemoSeedData, DEMO_BUSINESS_ID } from '../lib/demoData';
 import {
   auth,
   createTenantAuthAccount,
@@ -436,6 +437,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubscribe();
   }, [hydrateDemo, loadFirestoreBusinessData]);
 
+  // Real-time Firestore sync whenever a live (non-demo) business is active
+  // Ensures bookings from /book/:slug appear instantly in Today Queue, Clients & Reports
+  useEffect(() => {
+    if (isDemoMode || !db || !business?.id || business.id === DEMO_BUSINESS_ID) {
+      return;
+    }
+    const bizId = business.id;
+
+    const unsubSpecs = onSnapshot(
+      query(collection(db, 'staff_specialists'), where('business_id', '==', bizId)),
+      (snap) => {
+        setSpecialists(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Specialist, 'id'>) }) as Specialist)
+            .sort((a, b) => a.name.localeCompare(b.name))
+        );
+      }
+    );
+
+    const unsubSrvs = onSnapshot(
+      query(collection(db, 'services'), where('business_id', '==', bizId)),
+      (snap) => {
+        setServices(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Service, 'id'>) }) as Service)
+            .sort((a, b) => a.name.localeCompare(b.name))
+        );
+      }
+    );
+
+    const unsubClients = onSnapshot(
+      query(collection(db, 'clients'), where('business_id', '==', bizId)),
+      (snap) => {
+        setClients(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Client, 'id'>) }) as Client)
+            .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        );
+      }
+    );
+
+    const unsubAppts = onSnapshot(
+      query(collection(db, 'appointments'), where('business_id', '==', bizId)),
+      (snap) => {
+        setAppointments(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Appointment, 'id'>) }) as Appointment)
+            .sort((a, b) => b.appointment_date.localeCompare(a.appointment_date))
+        );
+      }
+    );
+
+    return () => {
+      unsubSpecs();
+      unsubSrvs();
+      unsubClients();
+      unsubAppts();
+    };
+  }, [isDemoMode, business?.id]);
+
   const enterDemoMode = useCallback(() => {
     localStorage.setItem(DEMO_MODE_FLAG, 'true');
     setIsDemoMode(true);
@@ -534,7 +595,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           localStorage.removeItem(DEMO_MODE_FLAG);
           setIsDemoMode(false);
           setUser({ id: cred.user.uid, email: cred.user.email || '' });
-          await loadFirestoreBusinessData(cred.user.uid);
+          await loadFirestoreBusinessData(cred.user.uid, cred.user.email || undefined);
         }
         return {};
       } catch (err) {
@@ -617,6 +678,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetBusinessId = input.businessIdOverride || business?.id;
       if (!targetBusinessId) return { error: 'No active business selected.' };
 
+      const isRemoteFirestoreTarget = Boolean(
+        db && targetBusinessId !== DEMO_BUSINESS_ID && (!isDemoMode || Boolean(input.businessIdOverride))
+      );
+
       const conflict = appointments.find(
         (a) =>
           a.business_id === targetBusinessId &&
@@ -651,11 +716,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setClients(updatedClients);
         await offlineDb.clients.put(client);
 
-        if (!isDemoMode && db) {
+        if (isRemoteFirestoreTarget && db) {
           if (navigator.onLine) {
             try {
               await setDoc(doc(db, 'clients', client.id), client);
-            } catch {
+            } catch (err) {
+              console.error('Failed to save client to Firestore:', err);
               await enqueueSync('clients', 'upsert', client as unknown as Record<string, unknown>);
               await refreshPendingCount();
             }
@@ -693,12 +759,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppointments(nextAppts);
       await offlineDb.appointments.put(newAppt);
 
-      if (isDemoMode || !db) {
+      if (!isRemoteFirestoreTarget || !db) {
         syncDemoPersistence({ clients: updatedClients, appointments: nextAppts });
       } else if (navigator.onLine) {
         try {
           await setDoc(doc(db, 'appointments', newAppt.id), newAppt);
-        } catch {
+        } catch (err) {
+          console.error('Failed to save appointment to Firestore:', err);
           await enqueueSync('appointments', 'upsert', newAppt as unknown as Record<string, unknown>);
           await refreshPendingCount();
         }

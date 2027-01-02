@@ -57,6 +57,7 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
     deleteAppointment
   } = useApp();
 
+  const [dateScope, setDateScope] = useState<'date' | 'upcoming' | 'all'>('date');
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [specialistFilter, setSpecialistFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -64,11 +65,26 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
   const [collectModalAppt, setCollectModalAppt] = useState<Appointment | null>(null);
   const [slipAppt, setSlipAppt] = useState<Appointment | null>(null);
 
+  const todayISO = getTodayISO();
+
   const dayAppointments = useMemo(() => {
-    return appointments
-      .filter((a) => a.appointment_date === selectedDate)
-      .sort((a, b) => a.token_number.localeCompare(b.token_number));
-  }, [appointments, selectedDate]);
+    const base =
+      dateScope === 'all'
+        ? appointments
+        : dateScope === 'upcoming'
+        ? appointments.filter((a) => a.appointment_date >= todayISO)
+        : appointments.filter((a) => a.appointment_date === selectedDate);
+
+    return [...base].sort((a, b) => {
+      const d = a.appointment_date.localeCompare(b.appointment_date);
+      return d !== 0 ? d : a.token_number.localeCompare(b.token_number);
+    });
+  }, [appointments, dateScope, selectedDate, todayISO]);
+
+  const otherDatesCount = useMemo(() => {
+    if (dateScope !== 'date') return 0;
+    return appointments.filter((a) => a.appointment_date !== selectedDate).length;
+  }, [appointments, dateScope, selectedDate]);
 
   const filteredAppointments = useMemo(() => {
     return dayAppointments.filter((a) => {
@@ -103,16 +119,41 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0F766E]" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="font-mono-num min-h-[44px] rounded-xl border border-[#E7E4DD] bg-white pl-9 pr-3 text-xs font-semibold text-[#141619] outline-none focus:border-[#0F766E]"
-            />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl border border-[#E7E4DD] bg-white p-0.5 text-xs font-semibold">
+            {(
+              [
+                { id: 'date', label: 'By Date' },
+                { id: 'upcoming', label: 'Upcoming' },
+                { id: 'all', label: `All (${appointments.length})` }
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setDateScope(opt.id)}
+                className={`min-h-[38px] rounded-lg px-2.5 transition ${
+                  dateScope === opt.id
+                    ? 'bg-[#0F766E] text-white'
+                    : 'text-[#6B7280] hover:text-[#141619]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
+
+          {dateScope === 'date' && (
+            <div className="relative">
+              <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0F766E]" />
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="font-mono-num min-h-[44px] rounded-xl border border-[#E7E4DD] bg-white pl-9 pr-3 text-xs font-semibold text-[#141619] outline-none focus:border-[#0F766E]"
+              />
+            </div>
+          )}
 
           <button
             type="button"
@@ -212,15 +253,28 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
             No appointments match this filter
           </p>
           <p className="mt-1 text-xs text-[#6B7280]">
-            Tap &ldquo;+ Book&rdquo; to issue the next token or switch dates.
+            {otherDatesCount > 0
+              ? `You have ${otherDatesCount} appointment(s) scheduled on other dates.`
+              : 'Tap "+ Book" to issue the next token or switch dates.'}
           </p>
-          <button
-            type="button"
-            onClick={onOpenNewBooking}
-            className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white"
-          >
-            <Plus className="h-4 w-4" /> New Walk-In Booking
-          </button>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {otherDatesCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setDateScope('all')}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#0F766E] bg-white px-5 text-sm font-semibold text-[#0F766E]"
+              >
+                View All {appointments.length} Appointments
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenNewBooking}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white"
+            >
+              <Plus className="h-4 w-4" /> New Walk-In Booking
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
@@ -279,6 +333,11 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
                       </p>
 
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B7280]">
+                        {dateScope !== 'date' && (
+                          <span className="font-mono-num font-semibold text-[#0F766E]">
+                            {formatReadableDate(appt.appointment_date)}
+                          </span>
+                        )}
                         {client?.phone && (
                           <span className="font-mono-num">{client.phone}</span>
                         )}
