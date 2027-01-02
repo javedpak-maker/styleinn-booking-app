@@ -216,7 +216,7 @@ export function exportReportAsA4Pdf(params: {
   // Payment Method Breakdown (Galla / Cash Drawer)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('Payment Method Breakdown (Cash Drawer / Galla)', margin, y);
+  doc.text('Payment Method Breakdown (Cash Drawer)', margin, y);
   y += 5;
 
   const methods = ['Cash', 'Bank Transfer', 'JazzCash', 'EasyPaisa'] as const;

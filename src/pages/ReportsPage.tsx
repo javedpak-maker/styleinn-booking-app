@@ -120,7 +120,7 @@ export const ReportsPage: React.FC = () => {
     `• Cancelled / No-Show: *${stats.cancelledNoShow}* (${stats.cancelRate}%)`,
     `• Total Collection: *${formatPKR(stats.collection)}*`,
     ``,
-    `*Cash Drawer / Galla:*`,
+    `*Cash Drawer:*`,
     ...paymentBreakdown.map((p) => `  - ${p.method}: ${formatPKR(p.total)} (${p.count})`),
     ``,
     `Generated via StyleInn Booking`
@@ -351,7 +351,7 @@ export const ReportsPage: React.FC = () => {
         <section className="rounded-2xl border border-[#E7E4DD] bg-white p-5 shadow-card">
           <h2 className="mb-3 flex items-center gap-2 font-heading text-base font-bold text-[#141619]">
             <Wallet className="h-4 w-4 text-[#0F766E]" />
-            Payment Method Breakdown (Galla / Cash Drawer)
+            Payment Method Breakdown (Cash Drawer)
           </h2>
           <div className="space-y-3">
             {paymentBreakdown.map((item) => {
@@ -451,7 +451,7 @@ export const ReportsPage: React.FC = () => {
 
             <div className="space-y-2 px-5 py-4 text-xs">
               <p className="font-heading text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
-                Cash Drawer (Galla)
+                Cash Drawer
               </p>
               {paymentBreakdown.map((p) => (
                 <div key={p.method} className="flex justify-between">
