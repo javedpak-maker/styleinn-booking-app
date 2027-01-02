@@ -10,7 +10,8 @@ import {
   XCircle,
   Lock,
   Globe,
-  Store
+  Store,
+  Banknote
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Appointment, AppointmentStatus } from '../types';
@@ -89,19 +90,31 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
   const filteredAppointments = useMemo(() => {
     return dayAppointments.filter((a) => {
       if (specialistFilter !== 'all' && a.specialist_id !== specialistFilter) return false;
+      if (statusFilter === 'pending_payment') {
+        const pending = Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0));
+        return a.status !== 'cancelled' && a.status !== 'no_show' && pending > 0;
+      }
       if (statusFilter !== 'all' && a.status !== statusFilter) return false;
       return true;
     });
   }, [dayAppointments, specialistFilter, statusFilter]);
 
   const kpis = useMemo(() => {
-    const total = dayAppointments.filter(
+    const active = dayAppointments.filter(
       (a) => a.status !== 'cancelled' && a.status !== 'no_show'
-    ).length;
+    );
+    const total = active.length;
     const waiting = dayAppointments.filter((a) => a.status === 'checked_in').length;
     const completed = dayAppointments.filter((a) => a.status === 'completed').length;
     const collection = dayAppointments.reduce((sum, a) => sum + (Number(a.paid_amount) || 0), 0);
-    return { total, waiting, completed, collection };
+    const pendingDues = active.reduce(
+      (sum, a) => sum + Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0)),
+      0
+    );
+    const pendingCount = active.filter(
+      (a) => Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0)) > 0
+    ).length;
+    return { total, waiting, completed, collection, pendingDues, pendingCount };
   }, [dayAppointments]);
 
   if (!business) return null;
@@ -193,12 +206,19 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
 
         <div className="rounded-2xl border border-[#E7E4DD] bg-white p-4 shadow-card">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-            Today&apos;s Collection
+            Collection / Pending
           </p>
           {roleMode === 'owner' ? (
-            <p className="font-mono-num mt-1.5 text-2xl font-bold text-[#141619]">
-              {formatPKR(kpis.collection)}
-            </p>
+            <>
+              <p className="font-mono-num mt-1.5 text-2xl font-bold text-[#141619]">
+                {formatPKR(kpis.collection)}
+              </p>
+              {kpis.pendingDues > 0 && (
+                <p className="font-mono-num mt-0.5 text-[11px] font-semibold text-[#D97706]">
+                  Pending: {formatPKR(kpis.pendingDues)}
+                </p>
+              )}
+            </>
           ) : (
             <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-[#D97706]">
               <Lock className="h-3.5 w-3.5" /> Owner PIN Only
@@ -228,6 +248,10 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
             { id: 'booked', label: 'Booked' },
             { id: 'checked_in', label: 'Checked-In' },
             { id: 'completed', label: 'Completed' },
+            {
+              id: 'pending_payment',
+              label: `Pending Dues${kpis.pendingCount > 0 ? ` (${kpis.pendingCount})` : ''}`
+            },
             { id: 'cancelled', label: 'Cancelled' }
           ].map((tab) => (
             <button
@@ -346,9 +370,23 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
                         </span>
                         {appt.paid_amount > 0 && (
                           <span className="font-mono-num font-semibold text-[#0F766E]">
-                            Paid ({appt.payment_method})
+                            Paid {formatPKR(appt.paid_amount)} ({appt.payment_method})
                           </span>
                         )}
+                        {appt.status !== 'cancelled' &&
+                          appt.status !== 'no_show' &&
+                          Math.max(0, (Number(appt.fee_pkr) || 0) - (Number(appt.paid_amount) || 0)) >
+                            0 && (
+                            <span className="font-mono-num rounded-full bg-[#D97706]/10 px-2 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                              Pending:{' '}
+                              {formatPKR(
+                                Math.max(
+                                  0,
+                                  (Number(appt.fee_pkr) || 0) - (Number(appt.paid_amount) || 0)
+                                )
+                              )}
+                            </span>
+                          )}
                       </div>
 
                       {appt.notes && (
@@ -380,6 +418,19 @@ export const TodayQueuePage: React.FC<TodayQueuePageProps> = ({ onOpenNewBooking
                         Complete &amp; Collect
                       </button>
                     )}
+
+                    {appt.status === 'completed' &&
+                      Math.max(0, (Number(appt.fee_pkr) || 0) - (Number(appt.paid_amount) || 0)) >
+                        0 && (
+                        <button
+                          type="button"
+                          onClick={() => setCollectModalAppt(appt)}
+                          className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#D97706] px-3.5 text-xs font-semibold text-white transition hover:bg-[#B45309]"
+                        >
+                          <Banknote className="h-4 w-4" />
+                          Collect Balance
+                        </button>
+                      )}
 
                     <button
                       type="button"

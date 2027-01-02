@@ -1,19 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Phone, CalendarPlus, MessageCircle, FileText, Save } from 'lucide-react';
+import { Search, Phone, CalendarPlus, MessageCircle, FileText, Save, Banknote } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { Client } from '../types';
+import type { Appointment, Client } from '../types';
 import { buildWhatsAppUrl, formatPKR, formatReadableDate } from '../lib/formatters';
+import { CollectFeeModal } from '../components/CollectFeeModal';
 
 interface ClientsPageProps {
   onRebookClient: (client: Client) => void;
 }
 
 export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
-  const { business, clients, appointments, services, specialists, upsertClient } = useApp();
+  const {
+    business,
+    clients,
+    appointments,
+    services,
+    specialists,
+    upsertClient,
+    updateAppointmentStatus
+  } = useApp();
   const [query, setQuery] = useState('');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [editingNotes, setEditingNotes] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [collectAppt, setCollectAppt] = useState<Appointment | null>(null);
 
   const filteredClients = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -34,6 +44,12 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
 
   const totalSpent = useMemo(() => {
     return clientHistory.reduce((s, a) => s + (Number(a.paid_amount) || 0), 0);
+  }, [clientHistory]);
+
+  const totalPending = useMemo(() => {
+    return clientHistory
+      .filter((a) => a.status !== 'cancelled' && a.status !== 'no_show')
+      .reduce((s, a) => s + Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0)), 0);
   }, [clientHistory]);
 
   const handleSelectClient = (client: Client) => {
@@ -159,7 +175,7 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
               </div>
 
               {/* Client Summary KPIs */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-xl bg-[#FAF8F5] p-3.5">
                   <p className="text-[11px] font-semibold uppercase text-[#6B7280]">Total Visits</p>
                   <p className="font-mono-num mt-1 text-xl font-bold text-[#141619]">
@@ -167,9 +183,19 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
                   </p>
                 </div>
                 <div className="rounded-xl bg-[#FAF8F5] p-3.5">
-                  <p className="text-[11px] font-semibold uppercase text-[#6B7280]">Total Spent</p>
+                  <p className="text-[11px] font-semibold uppercase text-[#6B7280]">Total Paid</p>
                   <p className="font-mono-num mt-1 text-xl font-bold text-[#0F766E]">
                     {formatPKR(totalSpent)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#FAF8F5] p-3.5">
+                  <p className="text-[11px] font-semibold uppercase text-[#6B7280]">Pending Dues</p>
+                  <p
+                    className={`font-mono-num mt-1 text-xl font-bold ${
+                      totalPending > 0 ? 'text-[#D97706]' : 'text-[#6B7280]'
+                    }`}
+                  >
+                    {formatPKR(totalPending)}
                   </p>
                 </div>
               </div>
@@ -225,10 +251,14 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
                     {clientHistory.map((appt) => {
                       const srv = services.find((s) => s.id === appt.service_id);
                       const spec = specialists.find((s) => s.id === appt.specialist_id);
+                      const pending =
+                        appt.status !== 'cancelled' && appt.status !== 'no_show'
+                          ? Math.max(0, (Number(appt.fee_pkr) || 0) - (Number(appt.paid_amount) || 0))
+                          : 0;
                       return (
                         <div
                           key={appt.id}
-                          className="flex items-center justify-between rounded-xl border border-[#E7E4DD] bg-[#FAF8F5]/60 px-3.5 py-2.5 text-xs"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E7E4DD] bg-[#FAF8F5]/60 px-3.5 py-2.5 text-xs"
                         >
                           <div>
                             <p className="font-semibold text-[#141619]">
@@ -242,13 +272,31 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
                               {spec?.name}
                             </p>
                           </div>
-                          <div className="text-right">
-                            <p className="font-mono-num font-bold text-[#141619]">
-                              {formatPKR(appt.paid_amount || appt.fee_pkr)}
-                            </p>
-                            <p className="capitalize text-[11px] text-[#0F766E]">
-                              {appt.status.replace('_', ' ')}
-                            </p>
+                          <div className="flex items-center gap-2.5">
+                            <div className="text-right">
+                              <p className="font-mono-num font-bold text-[#141619]">
+                                Paid: {formatPKR(appt.paid_amount)}
+                              </p>
+                              {pending > 0 ? (
+                                <p className="font-mono-num text-[11px] font-semibold text-[#D97706]">
+                                  Pending: {formatPKR(pending)}
+                                </p>
+                              ) : (
+                                <p className="capitalize text-[11px] text-[#0F766E]">
+                                  {appt.status.replace('_', ' ')}
+                                </p>
+                              )}
+                            </div>
+                            {pending > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setCollectAppt(appt)}
+                                className="flex min-h-[36px] items-center gap-1 rounded-lg bg-[#D97706] px-2.5 text-[11px] font-semibold text-white hover:bg-[#B45309]"
+                              >
+                                <Banknote className="h-3.5 w-3.5" />
+                                Collect
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -264,6 +312,21 @@ export const ClientsPage: React.FC<ClientsPageProps> = ({ onRebookClient }) => {
           )}
         </div>
       </div>
+      <CollectFeeModal
+        appointment={collectAppt}
+        clientName={selectedClient?.name || 'Client'}
+        onClose={() => setCollectAppt(null)}
+        onConfirm={async (totalPaid, method) => {
+          if (!collectAppt) return;
+          await updateAppointmentStatus(
+            collectAppt.id,
+            collectAppt.status === 'booked' || collectAppt.status === 'checked_in'
+              ? 'completed'
+              : collectAppt.status,
+            { paidAmount: totalPaid, paymentMethod: method }
+          );
+        }}
+      />
     </div>
   );
 };

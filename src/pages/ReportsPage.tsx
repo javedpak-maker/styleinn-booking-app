@@ -78,7 +78,17 @@ export const ReportsPage: React.FC = () => {
     ).length;
     const cancelRate = total > 0 ? Math.round((cancelledNoShow / total) * 100) : 0;
     const collection = filtered.reduce((sum, a) => sum + (Number(a.paid_amount) || 0), 0);
-    return { total, completed, cancelledNoShow, cancelRate, collection };
+    const activeNonCancelled = filtered.filter(
+      (a) => a.status !== 'cancelled' && a.status !== 'no_show'
+    );
+    const pendingDues = activeNonCancelled.reduce(
+      (sum, a) => sum + Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0)),
+      0
+    );
+    const pendingCount = activeNonCancelled.filter(
+      (a) => Math.max(0, (Number(a.fee_pkr) || 0) - (Number(a.paid_amount) || 0)) > 0
+    ).length;
+    return { total, completed, cancelledNoShow, cancelRate, collection, pendingDues, pendingCount };
   }, [filtered]);
 
   const specialistBreakdown = useMemo(() => {
@@ -124,6 +134,7 @@ export const ReportsPage: React.FC = () => {
     `• Completed: *${stats.completed}*`,
     `• Cancelled / No-Show: *${stats.cancelledNoShow}* (${stats.cancelRate}%)`,
     `• Total Collection: *${formatPKR(stats.collection)}*`,
+    `• Pending Dues: *${formatPKR(stats.pendingDues)}* (${stats.pendingCount} unpaid)`,
     ``,
     `*Cash Drawer:*`,
     ...paymentBreakdown.map((p) => `  - ${p.method}: ${formatPKR(p.total)} (${p.count})`),
@@ -282,7 +293,7 @@ export const ReportsPage: React.FC = () => {
       </div>
 
       {/* Report 1: Revenue & Appointments KPIs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-2xl border border-[#E7E4DD] bg-white p-4 shadow-card">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
             Total Bookings
@@ -313,6 +324,15 @@ export const ReportsPage: React.FC = () => {
           <p className="font-mono-num mt-1.5 text-2xl font-bold text-[#141619]">
             {formatPKR(stats.collection)}
           </p>
+        </div>
+        <div className="col-span-2 rounded-2xl border border-[#D97706]/30 bg-white p-4 shadow-card lg:col-span-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#B45309]">
+            Pending Dues
+          </p>
+          <p className="font-mono-num mt-1.5 text-2xl font-bold text-[#D97706]">
+            {formatPKR(stats.pendingDues)}
+          </p>
+          <p className="mt-0.5 text-[11px] text-[#6B7280]">{stats.pendingCount} unpaid</p>
         </div>
       </div>
 
@@ -467,6 +487,14 @@ export const ReportsPage: React.FC = () => {
                   </span>
                 </div>
               ))}
+              {stats.pendingDues > 0 && (
+                <div className="flex justify-between border-t border-[#E7E4DD] pt-2">
+                  <span className="font-semibold text-[#B45309]">Pending Dues</span>
+                  <span className="font-mono-num font-bold text-[#D97706]">
+                    {formatPKR(stats.pendingDues)}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-[#E7E4DD] bg-[#FAF8F5] px-5 py-2.5 text-center text-[10px] text-[#6B7280]">
