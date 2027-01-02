@@ -132,6 +132,17 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, onOpenNewBooking
               >
                 Get This For Your Business
               </a>
+              <button
+                type="button"
+                onClick={() => {
+                  void signOut();
+                  navigate('/login');
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 font-semibold text-white transition hover:bg-white/20"
+              >
+                <LogOut className="h-3 w-3" />
+                Exit Demo
+              </button>
             </div>
           </div>
         </div>
@@ -317,6 +328,20 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, onOpenNewBooking
                       <span>Receptionist</span>
                     </>
                   )}
+                </button>
+
+                {/* Mobile Exit Demo / Sign Out button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void signOut();
+                    navigate('/login');
+                  }}
+                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E7E4DD] bg-white px-2.5 text-xs font-semibold text-[#6B7280] hover:bg-[#FAF8F5] hover:text-[#DC2626] lg:hidden"
+                  title={isDemoMode ? 'Exit Demo' : 'Sign Out'}
+                  aria-label={isDemoMode ? 'Exit Demo' : 'Sign Out'}
+                >
+                  <LogOut className="h-4 w-4" />
                 </button>
               </div>
             </div>
